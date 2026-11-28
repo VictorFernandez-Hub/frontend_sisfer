@@ -366,7 +366,7 @@ export class VentaFormComponent implements OnInit, OnDestroy {
     if (texto === this.qrTexto) return;
     this.qrTexto = texto;
     QRCode.toDataURL(texto, { width: 220, margin: 1 })
-      .then(url => this.qrUrl = url)
+      .then((url: string) => this.qrUrl = url)
       .catch(() => this.qrUrl = '');
   }
 

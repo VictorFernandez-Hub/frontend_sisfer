@@ -1,0 +1,127 @@
+<div class="modal fade" id="modalRegistroCli" tabindex="-1" aria-labelledby="modalRegistroCliLabel" aria-hidden="true"
+  data-bs-backdrop="static">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content border-0 shadow-lg">
+
+      <div class="modal-header bg-light border-bottom py-3">
+        <h5 class="modal-title fw-bold text-dark" id="modalRegistroCliLabel">
+          @if (clienteParaEditar) {
+          <i class="bi bi-pencil-square me-2 text-warning" aria-hidden="true"></i>Editar Cliente
+          } @else {
+          <i class="bi bi-person-plus me-2 text-primary" aria-hidden="true"></i>Nuevo Cliente
+          }
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar modal"></button>
+      </div>
+
+      <div class="modal-body p-4">
+        <form [formGroup]="clienteForm" (ngSubmit)="guardar()" autocomplete="off">
+          <div class="row g-3">
+
+            <div class="col-md-6">
+              <div class="form-floating mb-3">
+                <input type="text" class="form-control bg-light" id="id_cliente" formControlName="id_cliente"
+                  placeholder="ID" readonly tabindex="-1" />
+                <label for="id_cliente">ID Cliente</label>
+              </div>
+
+              <div class="form-floating mb-3">
+                <select class="form-select" id="tipo_doc" formControlName="tipo_doc"
+                  [ngClass]="{ 'is-invalid': f['tipo_doc'].touched && f['tipo_doc'].invalid }">
+                  <option value="DNI">DNI</option>
+                  <option value="RUC">RUC</option>
+                </select>
+                <label for="tipo_doc">Tipo Documento *</label>
+              </div>
+
+              <div class="form-floating mb-3">
+                <input type="text" class="form-control" id="num_doc" formControlName="num_doc"
+                  placeholder="Número de Documento"
+                  [attr.maxlength]="f['tipo_doc'].value === 'RUC' ? 11 : 8"
+                  (keypress)="soloNumeros($event)"
+                  [ngClass]="{ 'is-invalid': f['num_doc'].touched && f['num_doc'].invalid }" />
+                <label for="num_doc">
+                  N° Documento ({{ f['tipo_doc'].value === 'RUC' ? '11 dígitos' : '8 dígitos' }}) *
+                </label>
+                <div class="invalid-feedback" *ngIf="f['num_doc'].touched && f['num_doc'].invalid">
+                  <span *ngIf="f['num_doc'].errors?.['required']">El número de documento es obligatorio.</span>
+                  <span *ngIf="f['num_doc'].errors?.['pattern']">
+                    {{ f['tipo_doc'].value === 'RUC' ? 'El RUC debe tener exactamente 11 dígitos numéricos y empezar con 10 o 20.' : 'El DNI debe tener exactamente 8 dígitos numéricos.' }}
+                  </span>
+                </div>
+              </div>
+
+              <div class="form-floating mb-3">
+                <input type="text" class="form-control" id="nombres" formControlName="nombres"
+                  placeholder="Nombres o Razón Social"
+                  [ngClass]="{ 'is-invalid': f['nombres'].touched && f['nombres'].invalid }" />
+                <label for="nombres">Nombres / Razón Social *</label>
+                <div class="invalid-feedback" *ngIf="f['nombres'].touched && f['nombres'].invalid">
+                  <span *ngIf="f['nombres'].errors?.['required']">El nombre o razón social es obligatorio.</span>
+                  <span *ngIf="f['nombres'].errors?.['maxlength']">Máximo 150 caracteres.</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="col-md-6">
+              <div class="form-floating mb-3">
+                <input type="tel" class="form-control" id="telefono" formControlName="telefono" placeholder="Teléfono"
+                  maxlength="9"
+                  (keypress)="soloNumeros($event)"
+                  [ngClass]="{ 'is-invalid': f['telefono'].touched && f['telefono'].invalid }" />
+                <label for="telefono">Teléfono / Celular (9 dígitos) *</label>
+                <div class="invalid-feedback" *ngIf="f['telefono'].touched && f['telefono'].invalid">
+                  <span *ngIf="f['telefono'].errors?.['required']">El teléfono es obligatorio.</span>
+                  <span *ngIf="f['telefono'].errors?.['pattern']">El celular debe tener 9 dígitos y empezar con el número 9.</span>
+                </div>
+              </div>
+
+              <div class="form-floating mb-3">
+                <input type="email" class="form-control" id="email" formControlName="email"
+                  placeholder="Correo Electrónico"
+                  [ngClass]="{ 'is-invalid': f['email'].touched && f['email'].invalid }" />
+                <label for="email">Correo Electrónico *</label>
+                <div class="invalid-feedback" *ngIf="f['email'].touched && f['email'].invalid">
+                  <span *ngIf="f['email'].errors?.['required']">El correo electrónico es obligatorio.</span>
+                  <span *ngIf="f['email'].errors?.['email']">Ingrese un correo electrónico válido.</span>
+                </div>
+              </div>
+
+              <div class="form-floating mb-3">
+                <input type="text" class="form-control" id="direccion" formControlName="direccion"
+                  placeholder="Dirección"
+                  [ngClass]="{ 'is-invalid': f['direccion'].touched && f['direccion'].invalid }" />
+                <label for="direccion">Dirección Fiscal / Domicilio *</label>
+                <div class="invalid-feedback" *ngIf="f['direccion'].touched && f['direccion'].invalid">
+                  <span *ngIf="f['direccion'].errors?.['required']">La dirección es obligatoria.</span>
+                  <span *ngIf="f['direccion'].errors?.['maxlength']">Máximo 200 caracteres.</span>
+                </div>
+              </div>
+
+              <div class="form-floating mb-3">
+                <select class="form-select" id="estado" formControlName="estado"
+                  [ngClass]="{ 'is-invalid': f['estado'].touched && f['estado'].invalid }">
+                  <option value="ACTIVO">ACTIVO</option>
+                  <option value="INACTIVO">INACTIVO</option>
+                </select>
+                <label for="estado">Estado *</label>
+              </div>
+            </div>
+
+            <div class="col-12 d-flex justify-content-end gap-2 mt-4 border-top pt-3">
+              <button type="button" class="btn btn-light px-4 text-secondary fw-semibold"
+                (click)="resetearFormulario()">
+                Limpiar
+              </button>
+              <button type="submit" class="btn btn-primary px-4 fw-semibold shadow-sm" [disabled]="clienteForm.invalid">
+                Guardar Cliente
+              </button>
+            </div>
+
+          </div>
+        </form>
+      </div>
+
+    </div>
+  </div>
+</div>

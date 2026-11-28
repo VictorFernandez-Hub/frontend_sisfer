@@ -1,13 +1,14 @@
 <div class="row mb-3">
   <div class="col-12 col-md-8 col-lg-6 mx-auto">
-    <div class="input-group search-bar-container shadow-sm rounded-pill overflow-hidden bg-white border">
+    <!-- Quitamos overflow-hidden y border de aquí -->
+    <div class="input-group search-bar-container shadow-sm rounded-pill bg-white">
       
       <!-- Icono de Búsqueda -->
       <span class="input-group-text bg-transparent border-0 ps-3 text-muted">
         <i class="bi bi-search fs-5"></i>
       </span>
 
-      <!-- Input con detección de la tecla Escape para limpiar -->
+      <!-- Input de búsqueda -->
       <input 
         #txtBuscar
         type="text" 
@@ -15,15 +16,15 @@
         [placeholder]="placeholder()" 
         (input)="onInput($event)"
         (keyup.enter)="alBuscar.emit(txtBuscar.value)"
-        (keyup.escape)="txtBuscar.value = ''; alBuscar.emit('')"
+        (keyup.escape)="txtBuscar.value = ''; alBuscar.emit(''); txtBuscar.blur()"
         autocomplete="off" />
       
-      <!-- Botón de Limpiar con la "X" (Aparece solo cuando hay texto) -->
+      <!-- Botón de Limpiar con la "X" -->
       @if (txtBuscar.value) {
         <button 
           class="btn border-0 bg-transparent text-muted pe-3 d-flex align-items-center shadow-none" 
           type="button"
-          (click)="txtBuscar.value = ''; alBuscar.emit('')"
+          (click)="txtBuscar.value = ''; alBuscar.emit(''); txtBuscar.blur()"
           title="Limpiar búsqueda">
           <i class="bi bi-x-lg"></i>
         </button>
