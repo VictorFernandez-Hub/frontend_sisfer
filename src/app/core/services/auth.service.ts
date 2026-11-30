@@ -21,54 +21,79 @@ export class AuthService {
   login(credentials: { cuenta: string; clave: string }): Observable<any> {
     return this.http.post<any>(`${this.apiUrl}/login`, credentials, { withCredentials: true }).pipe(
       tap((res) => {
-        if (res.cuenta) {
-          localStorage.setItem('usuario', res.cuenta);
-          this.usuarioActual.set(res.cuenta);
-        }
-
-        if (res.roles) {
-          const rolesArray = Array.isArray(res.roles) ? res.roles : [res.roles];
-          localStorage.setItem('roles', JSON.stringify(rolesArray));
-          this.rolesActuales.set(rolesArray);
-        }
-
-        if (res.token) {
-          localStorage.setItem('token', res.token);
+        if (!res?.requiere2fa) {
+          this.guardarSesionLocal(res);
         }
       })
     );
   }
 
-  //recuperacion de clave
+  verificar2fa(codigo: string, confiarDispositivo: boolean = true): Observable<any> {
+    return this.http.post<any>(
+      `${this.apiUrl}/verificar-2fa`,
+      { codigo, confiarDispositivo },
+      { withCredentials: true }
+    ).pipe(
+      tap((res) => {
+        this.guardarSesionLocal(res);
+      })
+    );
+  }
+
+  reenviar2fa(): Observable<any> {
+    return this.http.post<any>(
+      `${this.apiUrl}/reenviar-2fa`,
+      {},
+      { withCredentials: true }
+    );
+  }
+
+  private guardarSesionLocal(res: any): void {
+    if (res?.cuenta) {
+      localStorage.setItem('usuario', res.cuenta);
+      this.usuarioActual.set(res.cuenta);
+    }
+
+    if (res?.roles) {
+      const rolesArray = Array.isArray(res.roles) ? res.roles : [res.roles];
+      localStorage.setItem('roles', JSON.stringify(rolesArray));
+      this.rolesActuales.set(rolesArray);
+    }
+
+    if (res?.token) {
+      localStorage.setItem('token', res.token);
+    }
+  }
+
+  // recuperacion de clave
   recuperar(cuenta: string, email: string, claveNueva: string): Observable<string> {
     return this.http.post(`${this.apiUrl}/recuperar`,
       { cuenta, email, claveNueva },
       { responseType: 'text' });
   }
 
-  //solicitar codigo
+  // solicitar codigo
   solicitarCodigo(email: string) {
-  return this.http.post(`${this.apiUrl}/solicitar-codigo`,
-    { email },
-    { responseType: 'text' });
-}
+    return this.http.post(`${this.apiUrl}/solicitar-codigo`,
+      { email },
+      { responseType: 'text' });
+  }
 
-validarCodigo(email: string, codigo: string) {
-  return this.http.post(`${this.apiUrl}/validar-codigo`,
-    { email, codigo },
-    { responseType: 'text' });
-}
+  validarCodigo(email: string, codigo: string) {
+    return this.http.post(`${this.apiUrl}/validar-codigo`,
+      { email, codigo },
+      { responseType: 'text' });
+  }
 
-cambiarClave(email: string, codigo: string, claveNueva: string) {
-  return this.http.post(`${this.apiUrl}/cambiar-clave`,
-    { email, codigo, claveNueva },
-    { responseType: 'text' });
-}
+  cambiarClave(email: string, codigo: string, claveNueva: string) {
+    return this.http.post(`${this.apiUrl}/cambiar-clave`,
+      { email, codigo, claveNueva },
+      { responseType: 'text' });
+  }
 
   tieneRol(rolesPermitidos: string[]): boolean {
     const misRoles = this.rolesActuales();
     if (!misRoles || misRoles.length === 0) return false;
-    // El administrador del sistema tiene acceso a todo (igual que en SecurityConfig del backend)
     if (misRoles.includes('ADMIN_SISTEMA') || misRoles.includes('ROLE_ADMIN_SISTEMA')) return true;
     return rolesPermitidos.some(rolPermitido => misRoles.includes(rolPermitido));
   }

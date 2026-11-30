@@ -4,7 +4,8 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { extraerMensajeError } from '../../../shared/utils/http-error.util';
-import { Cliente } from '../../clientes/modelos/cliente.model';
+import { NotificationService } from '../../../core/services/notification.service';
+import { Cliente, ClienteService, ClienteFormComponent } from '@features/clientes';
 import { Producto } from '../../productos/modelos/producto.model';
 import { OpcionVenta, VentaDetalle, VentaRequest } from '../modelos/venta.model';
 import { VentaService } from '../servicios/venta.service';
@@ -13,38 +14,39 @@ import { OpcionBusqueda, SelectorBusquedaComponent } from '../selector-busqueda/
 import { DatosDialogo, VentaDialogoComponent } from '../venta-dialogo/venta-dialogo.component';
 import { DOC_CLIENTE_VARIOS, IGV, TOPE_BOLETA_SIN_IDENTIFICAR, UNIDADES_ENTERAS, redondear, soles } from '../venta-reglas';
 
-// Una línea del formulario: un producto, cuántas unidades y a qué precio.
-// El precio está bloqueado; solo el administrador del negocio lo abre, línea por línea
 interface LineaForm {
   clave: number;
   idProducto: number | null;
   cantidad: number | null;
   precioUnit: number;
-  precioBase: number;     // precio de lista, o el ya guardado en la proforma
+  precioBase: number;
   precioAbierto: boolean;
 }
 
 @Component({
   selector: 'app-venta-form',
   standalone: true,
-  imports: [CommonModule, FormsModule, SelectorBusquedaComponent, VentaDialogoComponent],
+  imports: [CommonModule, FormsModule, SelectorBusquedaComponent, VentaDialogoComponent, ClienteFormComponent],
   templateUrl: './venta-form.component.html',
   styleUrls: ['./venta-form.component.css']
 })
 export class VentaFormComponent implements OnInit, OnDestroy {
   private readonly ventaService = inject(VentaService);
   private readonly cobroService = inject(CobroService);
+  private readonly clienteService = inject(ClienteService);
+  private readonly notificacion = inject(NotificationService);
 
   clientes = input.required<Cliente[]>();
   productos = input.required<Producto[]>();
   metodos = input.required<OpcionVenta[]>();
   tiposComp = input.required<OpcionVenta[]>();
   esAdminNegocio = input<boolean>(false);
-  venta = input<VentaDetalle | null>(null);   // con datos = editar un borrador
+  venta = input<VentaDetalle | null>(null);
 
   guardada = output<VentaDetalle>();
   cobrada = output<VentaDetalle>();
   cancelar = output<void>();
+  clienteCreado = output<void>();
 
   @ViewChildren(SelectorBusquedaComponent) private selectores!: QueryList<SelectorBusquedaComponent>;
 
@@ -52,7 +54,7 @@ export class VentaFormComponent implements OnInit, OnDestroy {
   error = signal<string>('');
   mostrarErrores = signal<boolean>(false);
   dialogo = signal<DatosDialogo | null>(null);
-  // Productos ya elegidos: no se pueden repetir en otra línea
+  clienteParaEditar = signal<Cliente | null>(null);
   ocupados = signal<Set<number>>(new Set());
 
   idCliente: number | null = null;
@@ -61,7 +63,7 @@ export class VentaFormComponent implements OnInit, OnDestroy {
   codigoOperacion = '';
   observacion = '';
   lineas: LineaForm[] = [];
-  recibido: number | null = null;   // solo para calcular el vuelto en efectivo
+  recibido: number | null = null;
   celularCobro = '';
   cuentas: CuentaBanco[] = [];
   bancoElegido = '';
@@ -72,6 +74,23 @@ export class VentaFormComponent implements OnInit, OnDestroy {
   private siguienteClave = 1;
   private qrTexto = '';
   private timerPos: ReturnType<typeof setInterval> | null = null;
+  private modalClienteInstancia: any = null;
+  private origenClienteModal: HTMLElement | null = null;
+
+  private readonly alMostrarClienteModal = () => {
+    this.ajustarCapasModales();
+  };
+
+  private readonly alOcultarClienteModal = () => {
+    const el = document.getElementById('modalRegistroCli');
+    if (el && this.origenClienteModal && el.parentElement !== this.origenClienteModal) {
+      this.origenClienteModal.appendChild(el);
+    }
+    if (document.querySelectorAll('.modal.show').length > 0) {
+      document.body.classList.add('modal-open');
+      document.body.style.overflow = 'hidden';
+    }
+  };
 
   opcionesCliente = computed<OpcionBusqueda[]>(() => this.clientes().map(c => ({
     id: Number(c.id_cliente),
@@ -79,7 +98,6 @@ export class VentaFormComponent implements OnInit, OnDestroy {
     detalle: `${c.tipo_doc} ${c.num_doc}`
   })));
 
-  // Los agotados y los que no tienen precio se ven en la lista, pero no se pueden elegir
   opcionesProducto = computed<OpcionBusqueda[]>(() => this.productos().map(p => {
     const stock = Number(p.stock_actual ?? 0);
     const precio = Number(p.precio_venta ?? 0);
@@ -95,6 +113,10 @@ export class VentaFormComponent implements OnInit, OnDestroy {
   }));
 
   ngOnInit(): void {
+    const elCli = document.getElementById('modalRegistroCli');
+    elCli?.addEventListener('shown.bs.modal', this.alMostrarClienteModal);
+    elCli?.addEventListener('hidden.bs.modal', this.alOcultarClienteModal);
+
     const v = this.venta();
     if (v) {
       this.idCliente = v.idCliente;
@@ -122,15 +144,83 @@ export class VentaFormComponent implements OnInit, OnDestroy {
         this.cuentas = datos.cuentas ?? [];
         this.prepararQr();
       },
-      error: () => { /* Sin estos datos igual se puede cobrar en efectivo. */ }
+      error: () => { }
     });
   }
 
   ngOnDestroy(): void {
+    const elCli = document.getElementById('modalRegistroCli');
+    elCli?.removeEventListener('shown.bs.modal', this.alMostrarClienteModal);
+    elCli?.removeEventListener('hidden.bs.modal', this.alOcultarClienteModal);
+    this.modalClienteInstancia?.dispose();
+    if (elCli && this.origenClienteModal && elCli.parentElement !== this.origenClienteModal) {
+      this.origenClienteModal.appendChild(elCli);
+    }
     this.cancelarPos();
   }
 
-  // La venta casi siempre empieza por el producto: "Cliente varios" ya viene elegido
+  abrirModalNuevoCliente(): void {
+    this.error.set('');
+    this.clienteParaEditar.set(null);
+
+    const el = document.getElementById('modalRegistroCli');
+    if (!el) return;
+
+    if (!this.origenClienteModal && el.parentElement) {
+      this.origenClienteModal = el.parentElement;
+    }
+    if (el.parentElement !== document.body) {
+      document.body.appendChild(el);
+    }
+
+    const bsModal = (window as any).bootstrap?.Modal;
+    if (bsModal) {
+      this.modalClienteInstancia = bsModal.getOrCreateInstance(el, {
+        backdrop: 'static',
+        keyboard: true
+      });
+      this.modalClienteInstancia.show();
+      setTimeout(() => this.ajustarCapasModales(), 0);
+    }
+  }
+
+  private ajustarCapasModales(): void {
+    const el = document.getElementById('modalRegistroCli') as HTMLElement | null;
+    if (el) {
+      el.style.zIndex = '1070';
+    }
+    const backdrops = Array.from(document.querySelectorAll('.modal-backdrop')) as HTMLElement[];
+    if (backdrops.length > 0) {
+      const ultimo = backdrops[backdrops.length - 1];
+      ultimo.style.zIndex = '1065';
+    }
+  }
+
+  alGuardarClienteNuevo(cliente: Cliente): void {
+    this.guardando.set(true);
+    this.error.set('');
+
+    this.clienteService.crearCliente(cliente).subscribe({
+      next: (creado: any) => {
+        this.guardando.set(false);
+        this.modalClienteInstancia?.hide();
+        this.notificacion.mostrar('Cliente registrado correctamente.', 'success');
+        this.clienteCreado.emit();
+
+        const nuevoId = Number(creado?.id_cliente ?? creado?.idCliente ?? creado?.id ?? 0);
+        if (nuevoId > 0) {
+          setTimeout(() => {
+            this.alElegirCliente(nuevoId);
+          }, 150);
+        }
+      },
+      error: (err: HttpErrorResponse) => {
+        this.guardando.set(false);
+        this.error.set(extraerMensajeError(err, 'No se pudo registrar el cliente.'));
+      }
+    });
+  }
+
   enfocarPrimerProducto(): void {
     if (!this.venta()) {
       this.selectores.get(1)?.enfocar();
@@ -141,8 +231,6 @@ export class VentaFormComponent implements OnInit, OnDestroy {
     const v = this.venta();
     return v ? `Editar borrador ${v.numero}` : 'Nueva venta';
   }
-
-  // ---------------------------------------------------------- líneas
 
   agregarLinea(): void {
     this.lineas.push(this.lineaVacia());
@@ -159,7 +247,6 @@ export class VentaFormComponent implements OnInit, OnDestroy {
     return { clave: this.siguienteClave++, idProducto: null, cantidad: 1, precioUnit: 0, precioBase: 0, precioAbierto: false };
   }
 
-  // Al elegir un producto se pone su precio de venta y el precio queda bloqueado
   alElegirProducto(linea: LineaForm, id: number | null): void {
     linea.idProducto = id;
     const p = this.productoDe(linea);
@@ -177,7 +264,6 @@ export class VentaFormComponent implements OnInit, OnDestroy {
     this.ocupados.set(new Set(this.lineas.filter(l => l.idProducto).map(l => Number(l.idProducto))));
   }
 
-  // El candado solo existe para el administrador. Al volver a cerrarlo se recupera el precio base
   alternarPrecio(linea: LineaForm): void {
     linea.precioAbierto = !linea.precioAbierto;
     if (!linea.precioAbierto) {
@@ -198,7 +284,6 @@ export class VentaFormComponent implements OnInit, OnDestroy {
     return this.productos().find(x => x.id_producto === Number(linea.idProducto));
   }
 
-  // Un borrador antiguo puede tener un producto que ya se desactivó
   noDisponible(linea: LineaForm): boolean {
     return !!linea.idProducto && this.productos().length > 0 && !this.productoDe(linea);
   }
@@ -211,7 +296,6 @@ export class VentaFormComponent implements OnInit, OnDestroy {
     return this.productoDe(linea)?.unidad_codigo ?? '';
   }
 
-  // Martillos, paquetes y cajas se venden enteros; cable, kilos y litros admiten decimales
   cantidadEntera(linea: LineaForm): boolean {
     const producto = this.productoDe(linea);
     if (typeof producto?.unidad_entera === 'boolean') return producto.unidad_entera;
@@ -228,19 +312,15 @@ export class VentaFormComponent implements OnInit, OnDestroy {
       && (!(cantidad > 0) || this.excedeStock(linea) || (this.cantidadEntera(linea) && !Number.isInteger(cantidad)));
   }
 
-  // Aviso para reponer a tiempo: con esta venta el producto quedaría en su mínimo o por debajo
   quedaBajoMinimo(linea: LineaForm): boolean {
     const p = this.productoDe(linea);
     return !!p && !this.excedeStock(linea) && this.stockDe(linea) - Number(linea.cantidad) <= Number(p.stock_minimo);
   }
 
-  // Aviso para el administrador: vender por debajo del último costo
   bajoCosto(linea: LineaForm): boolean {
     const p = this.productoDe(linea);
     return !!p && p.precio_compra != null && Number(linea.precioUnit) < Number(p.precio_compra);
   }
-
-  // ---------------------------------------------------------- cliente y pago
 
   clienteSeleccionado(): Cliente | undefined {
     return this.clientes().find(c => c.id_cliente === Number(this.idCliente));
@@ -249,14 +329,12 @@ export class VentaFormComponent implements OnInit, OnDestroy {
   alElegirCliente(id: number | null): void {
     this.idCliente = id;
     this.sugerirComprobante();
-    // "Cliente varios" no puede comprar a crédito
     if (this.esClienteVarios() && this.pagoACredito()) {
       this.idMetodo = this.metodos().find(m => m.codigo === 'EFECTIVO')?.id ?? null;
     }
     this.error.set('');
   }
 
-  // Con RUC se sugiere factura; con DNI, boleta
   private sugerirComprobante(): void {
     const tipo = this.clienteSeleccionado()?.tipo_doc === 'RUC' ? 'FAC' : 'BOL';
     this.idTipoComp = this.tiposComp().find(t => t.codigo === tipo)?.id ?? null;
@@ -286,7 +364,6 @@ export class VentaFormComponent implements OnInit, OnDestroy {
     return this.tiposComp().find(t => t.id === Number(this.idTipoComp))?.nombre ?? 'Boleta';
   }
 
-  // Yape y Plin piden el código que muestra el celular del cliente
   pagoConOperacion(): boolean {
     const codigo = this.codigoMetodo();
     return codigo === 'YAPE' || codigo === 'PLIN';
@@ -350,7 +427,6 @@ export class VentaFormComponent implements OnInit, OnDestroy {
     return '';
   }
 
-  /** El código lleva el celular de la ferretería y el monto de esta venta. */
   prepararQr(): void {
     if (!this.esBilletera() || !this.celularCobro) {
       this.qrUrl = '';
@@ -410,8 +486,6 @@ export class VentaFormComponent implements OnInit, OnDestroy {
     return this.pagoEnEfectivo() && this.recibido !== null && this.vuelto() < 0;
   }
 
-  // ---------------------------------------------------------- totales
-
   totalLinea(l: LineaForm): number {
     return redondear((Number(l.cantidad) || 0) * (Number(l.precioUnit) || 0));
   }
@@ -432,9 +506,6 @@ export class VentaFormComponent implements OnInit, OnDestroy {
     return redondear((Number(this.recibido) || 0) - this.total());
   }
 
-  // ---------------------------------------------------------- guardar y cobrar
-
-  // Guarda en borrador: sirve como proforma o para cobrar después
   guardarBorrador(): void {
     const datos = this.armarDatos();
     if (!datos) return;
@@ -453,7 +524,6 @@ export class VentaFormComponent implements OnInit, OnDestroy {
     });
   }
 
-  // Revisa todo y pide confirmar: al cobrar se mueve el stock y se emite el comprobante
   pedirCobro(): void {
     if (!this.armarDatos()) return;
     if (!this.idTipoComp) {
@@ -501,7 +571,6 @@ export class VentaFormComponent implements OnInit, OnDestroy {
     const idBorrador = this.venta()?.idVenta;
     this.guardando.set(true);
 
-    // Venta nueva: se cobra en un solo paso y, si falla, no queda ningún borrador
     if (!idBorrador) {
       this.ventaService.cobrar(datos, idTipoComp).subscribe({
         next: (v) => this.alCobrar(v),
@@ -514,7 +583,6 @@ export class VentaFormComponent implements OnInit, OnDestroy {
       return;
     }
 
-    // Proforma que ya existía: se guardan los cambios y luego se confirma
     this.ventaService.actualizar(idBorrador, datos).subscribe({
       next: (borrador) => {
         this.ventaService.confirmar(borrador.idVenta, idTipoComp).subscribe({
@@ -605,7 +673,6 @@ export class VentaFormComponent implements OnInit, OnDestroy {
       idMetodo: Number(this.idMetodo),
       observacion: this.observacion.trim(),
       codigoOperacion: this.referenciaPago(),
-      // El vendedor no envía precio: el backend usa el de la proforma o el de lista
       lineas: this.lineas.map(l => ({
         idProducto: Number(l.idProducto),
         cantidad: Number(l.cantidad),

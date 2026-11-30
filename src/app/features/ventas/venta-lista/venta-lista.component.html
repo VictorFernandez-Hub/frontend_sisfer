@@ -272,7 +272,7 @@
       @if (vista() === 'form') {
       <app-venta-form [clientes]="clientes()" [productos]="productos()" [metodos]="metodos()" [tiposComp]="tiposComp()"
         [esAdminNegocio]="esAdminNegocio" [venta]="ventaActual()" (guardada)="alGuardarBorrador($event)"
-        (cobrada)="alCobrar($event)" (cancelar)="cancelarFormulario()"></app-venta-form>
+        (cobrada)="alCobrar($event)" (cancelar)="cancelarFormulario()" (clienteCreado)="recargarClientesVenta()"></app-venta-form>
       } @else if (vista() === 'detalle' && ventaActual(); as d) {
       <app-venta-detalle [venta]="d" [tiposComp]="tiposComp()" [puedeRegistrar]="puedeRegistrar"
         [esAdminNegocio]="esAdminNegocio" (cerrar)="cerrarVentana()" (editar)="editarBorrador($event)"
