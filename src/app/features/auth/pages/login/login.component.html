@@ -15,45 +15,90 @@
     <div class="flex-grow-1 ps-md-4 w-100">
 
       @if (!mostrarRecuperar()) {
-        <h2 class="text-center mb-4 fw-semibold text-secondary">Iniciar Sesión</h2>
-        @if (cuentaActivada) {
-        <div class="alert alert-success py-2 small">Tu cuenta ya está activa. Entra con tu usuario y la clave que acabas de crear.</div>
-        }
+        @if (!pendiente2fa()) {
+          <h2 class="text-center mb-4 fw-semibold text-secondary">Iniciar Sesión</h2>
+          @if (cuentaActivada) {
+          <div class="alert alert-success py-2 small">Tu cuenta ya está activa. Entra con tu usuario y la clave que acabas de crear.</div>
+          }
 
-        <form [formGroup]="loginForm" (ngSubmit)="onSubmit()">
-          <div class="mb-3">
-            <label for="cuenta" class="form-label fw-medium">Usuario / Cuenta</label>
-            <input id="cuenta" type="text" formControlName="cuenta" class="form-control" placeholder="Ej. edelfin" />
+          <form [formGroup]="loginForm" (ngSubmit)="onSubmit()">
+            <div class="mb-3">
+              <label for="cuenta" class="form-label fw-medium">Usuario / Cuenta</label>
+              <input id="cuenta" type="text" formControlName="cuenta" class="form-control" placeholder="Ej. edelfin" />
+            </div>
+
+            <div class="mb-3">
+              <label for="clave" class="form-label fw-medium">Contraseña</label>
+              <div class="input-group">
+                <input id="clave" [type]="hideLoginPassword() ? 'password' : 'text'" formControlName="clave"
+                  class="form-control border-end-0" placeholder="••••••••" />
+                <button type="button" class="btn btn-outline-secondary border-start-0"
+                  (click)="toggleLoginPasswordVisibility()">
+                  <i class="bi" [ngClass]="hideLoginPassword() ? 'bi-eye' : 'bi-eye-slash'"></i>
+                </button>
+              </div>
+            </div>
+
+            <div class="mb-3 form-check">
+              <input type="checkbox" class="form-check-input" id="rememberMe" formControlName="rememberMe" />
+              <label class="form-check-label text-muted" for="rememberMe">Confiar en este equipo por 7 días</label>
+            </div>
+
+            <button type="submit" class="btn btn-primary w-100 py-2 fw-medium" [disabled]="cargandoLogin()">
+              @if (cargandoLogin()) {
+                <span class="spinner-border spinner-border-sm me-2"></span>Verificando...
+              } @else {
+                Ingresar al Sistema
+              }
+            </button>
+          </form>
+
+          <button type="button" class="btn btn-outline-secondary w-100 mt-3" (click)="mostrarRecuperar.set(true)">
+            ¿Olvidaste tu contraseña?
+          </button>
+        } @else {
+          <h2 class="text-center mb-3 fw-semibold text-secondary">Verificación en dos pasos</h2>
+          <div class="alert alert-info py-2 small text-center">
+            Enviamos un código de 6 dígitos a <strong>{{ correo2fa() }}</strong>.
           </div>
 
           <div class="mb-3">
-            <label for="clave" class="form-label fw-medium">Contraseña</label>
-            <div class="input-group">
-              <input id="clave" [type]="hideLoginPassword() ? 'password' : 'text'" formControlName="clave"
-                class="form-control border-end-0" placeholder="••••••••" />
-              <button type="button" class="btn btn-outline-secondary border-start-0"
-                (click)="toggleLoginPasswordVisibility()">
-                <i class="bi" [ngClass]="hideLoginPassword() ? 'bi-eye' : 'bi-eye-slash'"></i>
-              </button>
-            </div>
+            <label for="codigo2fa" class="form-label fw-medium">Código de verificación</label>
+            <input id="codigo2fa" type="text" class="form-control text-center fs-5 letter-spacing-2"
+              maxlength="6" placeholder="000000" [(ngModel)]="codigo2fa" name="codigo2fa" />
           </div>
 
           <div class="mb-3 form-check">
-            <input type="checkbox" class="form-check-input" id="rememberMe" formControlName="rememberMe" />
-            <label class="form-check-label text-muted" for="rememberMe">Recordarme en este equipo</label>
+            <input type="checkbox" class="form-check-input" id="confiarDispositivo2fa"
+              [(ngModel)]="confiarDispositivo" name="confiarDispositivo" />
+            <label class="form-check-label text-muted small" for="confiarDispositivo2fa">
+              No volver a pedir código en este equipo por 7 días
+            </label>
           </div>
 
-          <div class="mb-3">
-            <label class="form-label">Captcha: ¿cuánto es {{ captchaA }} + {{ captchaB }}?</label>
-            <input class="form-control" [(ngModel)]="respuestaCaptcha" [ngModelOptions]="{standalone: true}" name="respuestaCaptcha" />
-          </div>
+          <button type="button" class="btn btn-primary w-100 py-2 fw-medium"
+            (click)="confirmar2fa()" [disabled]="verificando2fa()">
+            @if (verificando2fa()) {
+              <span class="spinner-border spinner-border-sm me-2"></span>Validando código...
+            } @else {
+              Confirmar código
+            }
+          </button>
 
-          <button type="submit" class="btn btn-primary w-100 py-2 fw-medium">Ingresar al Sistema</button>
-        </form>
+          <p class="text-center text-muted small mt-2 mb-1">
+            @if (segundos2fa() > 0) {
+              Puedes reenviar el código en {{ segundos2fa() }} segundos.
+            } @else {
+              <button type="button" class="btn btn-link btn-sm p-0" (click)="reenviarCodigo2fa()">
+                Reenviar código
+              </button>
+            }
+          </p>
 
-        <button type="button" class="btn btn-outline-secondary w-100 mt-3" (click)="mostrarRecuperar.set(true)">
-          ¿Olvidaste tu contraseña?
-        </button>
+          <button type="button" class="btn btn-outline-secondary w-100 mt-2" (click)="cancelar2fa()">
+            Volver / Cambiar usuario
+          </button>
+        }
 
       } @else {
         <h2 class="text-center mb-4 fw-semibold text-secondary">Recuperar contraseña</h2>

@@ -5,6 +5,7 @@ export * from './servicios/cliente.service';
 // Exportamos los componentes principales que se usarán en el router o en otros módulos
 export * from './cliente-lista/cliente-lista.component';
 
+export * from './cliente-form/cliente-form.component';
 
 // Exportamos los modelos para tipado fuerte en toda la app
 export * from './modelos/cliente.model';

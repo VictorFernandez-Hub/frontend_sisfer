@@ -1,4 +1,4 @@
-import { Component, signal, OnInit, inject } from '@angular/core';
+import { Component, signal, OnInit, OnDestroy, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -11,7 +11,7 @@ import { AuthService } from '@core/services/auth.service';
   templateUrl: './login.component.html',
   styleUrls: ['./login.component.css']
 })
-export class LoginComponent implements OnInit {
+export class LoginComponent implements OnInit, OnDestroy {
   loginForm: FormGroup;
 
   hideLoginPassword = signal(true);
@@ -21,7 +21,16 @@ export class LoginComponent implements OnInit {
   private reglasTimerRecuperar: any;
 
   errorMessage = signal<string>('');
-  isLoading = signal<boolean>(false);
+  cargandoLogin = signal<boolean>(false);
+
+  // Estado 2FA por correo
+  pendiente2fa = signal<boolean>(false);
+  correo2fa = signal<string>('');
+  codigo2fa = '';
+  confiarDispositivo = true;
+  verificando2fa = signal<boolean>(false);
+  segundos2fa = signal<number>(0);
+  private contador2fa: any;
 
   mostrarRecuperar = signal(false);
   correoEnviado = signal(false);
@@ -36,14 +45,8 @@ export class LoginComponent implements OnInit {
   claveNueva = '';
   confirmarClaveNueva = '';
 
-  captchaA = 0;
   private route = inject(ActivatedRoute);
   cuentaActivada = false;
-  captchaB = 0;
-  respuestaCaptcha = '';
-  captchaRecuperarA = 0;
-  captchaRecuperarB = 0;
-  respuestaCaptchaRecuperar = '';
 
   constructor(
     private fb: FormBuilder,
@@ -53,10 +56,8 @@ export class LoginComponent implements OnInit {
     this.loginForm = this.fb.group({
       cuenta: ['', [Validators.required, Validators.minLength(4)]],
       clave: ['', [Validators.required, Validators.minLength(4)]],
-      rememberMe: [false]
+      rememberMe: [true]
     });
-    this.nuevaSumaLogin();
-    this.nuevaSumaRecuperar();
   }
 
   ngOnInit(): void {
@@ -65,6 +66,12 @@ export class LoginComponent implements OnInit {
     if (savedUser) {
       this.loginForm.patchValue({ cuenta: savedUser, rememberMe: true });
     }
+  }
+
+  ngOnDestroy(): void {
+    clearInterval(this.contador);
+    clearInterval(this.contador2fa);
+    clearTimeout(this.reglasTimerRecuperar);
   }
 
   activarReglasRecuperar(): void {
@@ -87,8 +94,7 @@ export class LoginComponent implements OnInit {
   toggleLoginPasswordVisibility(): void { this.hideLoginPassword.update(v => !v); }
   toggleRecoveryPasswordVisibility(): void { this.hideRecoveryPassword.update(v => !v); }
 
- onSubmit(): void {
-    // 1. Validar únicamente que el usuario y la contraseña no estén vacíos
+  onSubmit(): void {
     const cuentaCtrl = this.loginForm.get('cuenta');
     const claveCtrl = this.loginForm.get('clave');
 
@@ -98,47 +104,109 @@ export class LoginComponent implements OnInit {
       return;
     }
 
-    // 2. Validar el captcha
-    if (!this.captchaLoginValido()) {
-      this.errorMessage.set('Captcha incorrecto. Resuelva la suma.');
-      this.nuevaSumaLogin();
-      return;
-    }
-
     this.errorMessage.set('');
-    this.isLoading.set(true);
+    this.cargandoLogin.set(true);
 
     const { cuenta, clave, rememberMe } = this.loginForm.value;
     if (rememberMe) localStorage.setItem('remembered_cuenta', cuenta);
     else localStorage.removeItem('remembered_cuenta');
 
-    // 3. Petición al backend (aquí el backend dirá si las credenciales coinciden o no)
+    this.confiarDispositivo = !!rememberMe;
+
     this.authService.login({ cuenta, clave }).subscribe({
       next: (res) => {
-        this.isLoading.set(false);
+        this.cargandoLogin.set(false);
+        if (res?.requiere2fa) {
+          this.pendiente2fa.set(true);
+          this.correo2fa.set(res?.correoEnmascarado || 'tu correo registrado');
+          this.codigo2fa = '';
+          this.iniciarContador2fa(60);
+          return;
+        }
         const roles: string[] = res?.roles ?? [];
         this.router.navigateByUrl(this.rutaSegunRol(roles));
       },
       error: (err) => {
-        this.isLoading.set(false);
-        const mensaje = typeof err.error === 'string' ? err.error : '';
-        if (mensaje) {
-          this.errorMessage.set(mensaje);
-        } else if (err.status === 401 || err.status === 400) {
-          this.errorMessage.set('Usuario o contraseña incorrectos.');
-        } else {
-          this.errorMessage.set('Error de conexión con el servidor. Intente nuevamente.');
-        }
-        this.nuevaSumaLogin(); // Renueva el captcha si fallan las credenciales
+        this.cargandoLogin.set(false);
+        this.errorMessage.set(this.extraerError(err, 'Usuario o contraseña incorrectos.'));
       }
     });
+  }
+
+  confirmar2fa(): void {
+    const codigo = (this.codigo2fa || '').trim();
+    if (!/^\d{6}$/.test(codigo)) {
+      this.errorMessage.set('Ingrese el código numérico de 6 dígitos enviado a su correo.');
+      return;
+    }
+
+    this.errorMessage.set('');
+    this.verificando2fa.set(true);
+
+    this.authService.verificar2fa(codigo, this.confiarDispositivo).subscribe({
+      next: (res) => {
+        this.verificando2fa.set(false);
+        clearInterval(this.contador2fa);
+        this.pendiente2fa.set(false);
+        const roles: string[] = res?.roles ?? [];
+        this.router.navigateByUrl(this.rutaSegunRol(roles));
+      },
+      error: (err) => {
+        this.verificando2fa.set(false);
+        this.errorMessage.set(this.extraerError(err, 'No se pudo verificar el código.'));
+      }
+    });
+  }
+
+  reenviarCodigo2fa(): void {
+    if (this.segundos2fa() > 0) return;
+    this.errorMessage.set('');
+    this.authService.reenviar2fa().subscribe({
+      next: () => {
+        this.codigo2fa = '';
+        this.iniciarContador2fa(60);
+      },
+      error: (err) => {
+        this.errorMessage.set(this.extraerError(err, 'No se pudo reenviar el código.'));
+      }
+    });
+  }
+
+  cancelar2fa(): void {
+    clearInterval(this.contador2fa);
+    this.segundos2fa.set(0);
+    this.codigo2fa = '';
+    this.pendiente2fa.set(false);
+    this.errorMessage.set('');
+  }
+
+  private iniciarContador2fa(segundos: number): void {
+    clearInterval(this.contador2fa);
+    this.segundos2fa.set(segundos);
+    this.contador2fa = setInterval(() => {
+      const n = this.segundos2fa() - 1;
+      this.segundos2fa.set(n);
+      if (n <= 0) clearInterval(this.contador2fa);
+    }, 1000);
+  }
+
+  private extraerError(err: any, fallback: string): string {
+    if (err?.status === 0) {
+      return 'No hay conexión con el servidor. Verifique su internet e intente nuevamente.';
+    }
+    if (typeof err?.error === 'string' && err.error.trim()) {
+      return err.error;
+    }
+    if (typeof err?.error?.mensaje === 'string' && err.error.mensaje.trim()) {
+      return err.error.mensaje;
+    }
+    return fallback;
   }
 
   private rutaSegunRol(roles: string[]): string {
     const tiene = (rol: string) => roles.some(r => r.toUpperCase().includes(rol));
     if (tiene('ADMIN_SISTEMA')) return '/usuarios';
     if (tiene('ALMACENERO')) return '/productos';
-    // El vendedor empieza su turno en Ventas: si no abrió su caja, ahí se le pide la apertura
     if (tiene('VENDEDOR')) return '/ventas';
     // El gerente consulta el negocio: empieza en el reporte de ventas
     if (tiene('GERENTE')) return '/reportes';
@@ -174,10 +242,7 @@ export class LoginComponent implements OnInit {
       },
       error: (err) => {
         this.enviandoCodigo.set(false);
-        const texto = err.status === 0
-          ? 'No hay conexión con el servidor. Verifique su internet e intente nuevamente.'
-          : (typeof err.error === 'string' && err.error ? err.error : 'No se pudo enviar el código.');
-        this.mensajeRecuperar.set(texto);
+        this.mensajeRecuperar.set(this.extraerError(err, 'No se pudo enviar el código.'));
       }
     });
   }
@@ -189,8 +254,7 @@ export class LoginComponent implements OnInit {
         this.mensajeRecuperar.set('');
       },
       error: (err) => {
-        const texto = typeof err.error === 'string' ? err.error : 'Código incorrecto.';
-        this.mensajeRecuperar.set(texto);
+        this.mensajeRecuperar.set(this.extraerError(err, 'Código incorrecto.'));
       }
     });
   }
@@ -200,7 +264,6 @@ export class LoginComponent implements OnInit {
     this.correoEnviado.set(false);
     this.codigoValido.set(false);
     this.mensajeRecuperar.set('');
-    this.nuevaSumaLogin();
   }
 
   recuperarClave(): void {
@@ -222,8 +285,7 @@ export class LoginComponent implements OnInit {
           this.confirmarClaveNueva = '';
         },
         error: (err) => {
-          const texto = typeof err.error === 'string' ? err.error : 'No se pudo cambiar la clave.';
-          this.mensajeRecuperar.set(texto);
+          this.mensajeRecuperar.set(this.extraerError(err, 'No se pudo cambiar la clave.'));
         }
       });
   }
@@ -235,27 +297,6 @@ export class LoginComponent implements OnInit {
       this.mostrarRecuperar.set(false);
       this.correoEnviado.set(false);
       this.codigoValido.set(false);
-      this.nuevaSumaLogin();
     }
-  }
-
-  nuevaSumaLogin(): void {
-    this.captchaA = Math.floor(Math.random() * 9) + 1;
-    this.captchaB = Math.floor(Math.random() * 9) + 1;
-    this.respuestaCaptcha = '';
-  }
-
-  nuevaSumaRecuperar(): void {
-    this.captchaRecuperarA = Math.floor(Math.random() * 9) + 1;
-    this.captchaRecuperarB = Math.floor(Math.random() * 9) + 1;
-    this.respuestaCaptchaRecuperar = '';
-  }
-
-  private captchaLoginValido(): boolean {
-    return Number(this.respuestaCaptcha) === this.captchaA + this.captchaB;
-  }
-
-  private captchaRecuperarValido(): boolean {
-    return Number(this.respuestaCaptchaRecuperar) === this.captchaRecuperarA + this.captchaRecuperarB;
   }
 }

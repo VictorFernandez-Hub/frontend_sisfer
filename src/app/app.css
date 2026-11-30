@@ -1,0 +1,14 @@
+#modalRegistroCli.modal {
+  z-index: 1070 !important;
+}
+
+.modal-backdrop.show ~ .modal-backdrop.show {
+  z-index: 1065 !important;
+}
+
+.toast-container,
+.toast,
+.app-toast,
+.notificacion-container {
+  z-index: 1080 !important;
+}

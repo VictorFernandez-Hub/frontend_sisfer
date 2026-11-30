@@ -215,6 +215,10 @@ export class VentaListaComponent implements OnInit, AfterViewInit, OnDestroy {
     });
   }
 
+  recargarClientesVenta(): void {
+    this.cargarClientes();
+  }
+
   // El stock cambia con cada venta: se vuelve a pedir para mostrarlo al día
   private cargarProductos(): void {
     this.productoService.obtenerProductosActivos().subscribe({
