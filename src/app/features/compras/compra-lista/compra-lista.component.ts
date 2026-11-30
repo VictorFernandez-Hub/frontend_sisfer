@@ -19,6 +19,10 @@ interface LineaForm {
   idProducto: number | null;
   cantidad: number;
   costoUnit: number;
+  busquedaProducto: string;
+  menuProductoAbierto: boolean;
+  indiceProductoActivo: number;
+  avisoFlotante: string;
 }
 
 const IGV = 0.18;
@@ -42,7 +46,7 @@ export class CompraListaComponent implements OnInit {
     'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO', 'MOD_COMPRAS'
   ]);
 
-  compras =signal<CompraResumen[]>([]);
+  compras = signal<CompraResumen[]>([]);
   proveedores = signal<Proveedor[]>([]);
   productos = signal<Producto[]>([]);
   cargando = signal<boolean>(false);
@@ -62,6 +66,9 @@ export class CompraListaComponent implements OnInit {
 
   // Datos del formulario "Nueva compra"
   idProveedor: number | null = null;
+  busquedaProveedor = '';
+  menuProveedorAbierto = false;
+  indiceProveedorActivo = 0;
   fecCompra = this.hoy();
   tipoDoc = 'FACTURA';
   numDoc = '';
@@ -203,6 +210,181 @@ export class CompraListaComponent implements OnInit {
     this.hasta.set('');
   }
 
+  // ---------------------------------------------------------- buscadores de proveedor y producto
+
+  etiquetaProveedor(p: Proveedor): string {
+    return p.num_doc ? `${p.razon_social} (${p.num_doc})` : p.razon_social;
+  }
+
+  filtrarProveedores(): Proveedor[] {
+    const lista = this.proveedores();
+    const q = this.busquedaProveedor.trim().toLowerCase();
+    if (!q || this.idProveedor !== null) return lista.slice(0, 25);
+    return lista.filter(p =>
+      (p.razon_social ?? '').toLowerCase().includes(q) ||
+      (p.num_doc ?? '').toLowerCase().includes(q)
+    ).slice(0, 25);
+  }
+
+  onBuscarProveedorChange(valor: string): void {
+    this.busquedaProveedor = valor;
+    this.idProveedor = null;
+    this.menuProveedorAbierto = true;
+    this.indiceProveedorActivo = 0;
+  }
+
+  onKeyDownProveedor(event: KeyboardEvent): void {
+    const opciones = this.filtrarProveedores();
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      if (!this.menuProveedorAbierto) {
+        this.menuProveedorAbierto = true;
+        this.indiceProveedorActivo = 0;
+        return;
+      }
+      if (opciones.length > 0) {
+        this.indiceProveedorActivo = (this.indiceProveedorActivo + 1) % opciones.length;
+      }
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!this.menuProveedorAbierto) {
+        this.menuProveedorAbierto = true;
+        this.indiceProveedorActivo = Math.max(0, opciones.length - 1);
+        return;
+      }
+      if (opciones.length > 0) {
+        this.indiceProveedorActivo = (this.indiceProveedorActivo - 1 + opciones.length) % opciones.length;
+      }
+    } else if (event.key === 'Enter' && this.menuProveedorAbierto && opciones.length > 0) {
+      event.preventDefault();
+      const elegido = opciones[this.indiceProveedorActivo] ?? opciones[0];
+      if (elegido) {
+        this.seleccionarProveedor(elegido);
+      }
+    } else if (event.key === 'Escape') {
+      this.menuProveedorAbierto = false;
+    }
+  }
+
+  seleccionarProveedor(p: Proveedor): void {
+    this.idProveedor = p.id_proveedor ?? null;
+    this.busquedaProveedor = this.etiquetaProveedor(p);
+    this.menuProveedorAbierto = false;
+    this.indiceProveedorActivo = 0;
+  }
+
+  limpiarProveedor(): void {
+    this.idProveedor = null;
+    this.busquedaProveedor = '';
+    this.menuProveedorAbierto = true;
+    this.indiceProveedorActivo = 0;
+  }
+
+  cerrarMenuProveedorConRetraso(): void {
+    setTimeout(() => {
+      this.menuProveedorAbierto = false;
+    }, 150);
+  }
+
+  filtrarProductos(texto: string, linea?: LineaForm): Producto[] {
+    const lista = this.productos();
+    const q = (texto ?? '').trim().toLowerCase();
+    if (!q || (linea && linea.idProducto !== null)) return lista.slice(0, 25);
+    return lista.filter(p =>
+      (p.codigo ?? '').toLowerCase().includes(q) ||
+      (p.nombre ?? '').toLowerCase().includes(q)
+    ).slice(0, 25);
+  }
+
+  onBuscarProductoChange(linea: LineaForm, valor: string): void {
+    linea.busquedaProducto = valor;
+    linea.idProducto = null;
+    linea.avisoFlotante = '';
+    linea.menuProductoAbierto = true;
+    linea.indiceProductoActivo = 0;
+  }
+
+  onKeyDownProducto(event: KeyboardEvent, linea: LineaForm): void {
+    const opciones = this.filtrarProductos(linea.busquedaProducto, linea);
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      if (!linea.menuProductoAbierto) {
+        linea.menuProductoAbierto = true;
+        linea.indiceProductoActivo = 0;
+        return;
+      }
+      if (opciones.length > 0) {
+        linea.indiceProductoActivo = (linea.indiceProductoActivo + 1) % opciones.length;
+      }
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!linea.menuProductoAbierto) {
+        linea.menuProductoAbierto = true;
+        linea.indiceProductoActivo = Math.max(0, opciones.length - 1);
+        return;
+      }
+      if (opciones.length > 0) {
+        linea.indiceProductoActivo = (linea.indiceProductoActivo - 1 + opciones.length) % opciones.length;
+      }
+    } else if (event.key === 'Enter' && linea.menuProductoAbierto && opciones.length > 0) {
+      event.preventDefault();
+      const elegido = opciones[linea.indiceProductoActivo] ?? opciones[0];
+      if (elegido) {
+        this.seleccionarProducto(linea, elegido);
+      }
+    } else if (event.key === 'Escape') {
+      linea.menuProductoAbierto = false;
+    }
+  }
+
+  private mostrarAvisoEnLinea(linea: LineaForm, mensaje: string): void {
+    linea.avisoFlotante = mensaje;
+    setTimeout(() => {
+      if (linea.avisoFlotante === mensaje) {
+        linea.avisoFlotante = '';
+      }
+    }, 3500);
+  }
+
+  seleccionarProducto(linea: LineaForm, p: Producto): void {
+    const raw = p as any;
+    const nuevoId = Number(raw.idProducto ?? raw.id_producto);
+    const lineaExistente = this.lineas.find(
+      l => l !== linea && l.idProducto !== null && Number(l.idProducto) === nuevoId
+    );
+
+    if (lineaExistente) {
+      linea.menuProductoAbierto = false;
+      linea.indiceProductoActivo = 0;
+      this.mostrarAvisoEnLinea(
+        lineaExistente,
+        'Este producto ya está agregado aquí; sume la cantidad en esta fila.'
+      );
+      return;
+    }
+
+    linea.avisoFlotante = '';
+    linea.idProducto = Number.isNaN(nuevoId) ? null : nuevoId;
+    linea.busquedaProducto = this.nombreProducto(p);
+    linea.menuProductoAbierto = false;
+    linea.indiceProductoActivo = 0;
+    this.alElegirProducto(linea);
+  }
+
+  limpiarProducto(linea: LineaForm): void {
+    linea.idProducto = null;
+    linea.busquedaProducto = '';
+    linea.avisoFlotante = '';
+    linea.menuProductoAbierto = true;
+    linea.indiceProductoActivo = 0;
+  }
+
+  cerrarMenuProductoConRetraso(linea: LineaForm): void {
+    setTimeout(() => {
+      linea.menuProductoAbierto = false;
+    }, 150);
+  }
+
   // ---------------------------------------------------------- exportar
 
   private encabezadosExport(): string[] {
@@ -242,24 +424,50 @@ export class CompraListaComponent implements OnInit {
 
   // ---------------------------------------------------------- nueva compra
 
+  private crearLineaVacia(): LineaForm {
+    return {
+      idProducto: null,
+      cantidad: 1,
+      costoUnit: 0,
+      busquedaProducto: '',
+      menuProductoAbierto: false,
+      indiceProductoActivo: 0,
+      avisoFlotante: ''
+    };
+  }
+
   nuevaCompra(): void {
     this.detalle.set(null);
     this.idProveedor = null;
+    this.busquedaProveedor = '';
+    this.menuProveedorAbierto = false;
+    this.indiceProveedorActivo = 0;
     this.fecCompra = this.hoy();
     this.tipoDoc = 'FACTURA';
     this.numDoc = '';
     this.observacion = '';
-    this.lineas = [{ idProducto: null, cantidad: 1, costoUnit: 0 }];
+    this.lineas = [this.crearLineaVacia()];
     this.formError.set('');
     this.mostrandoForm.set(true);
   }
 
   cancelarForm(): void {
+    this.menuProveedorAbierto = false;
     this.mostrandoForm.set(false);
   }
 
   agregarLinea(): void {
-    this.lineas.push({ idProducto: null, cantidad: 1, costoUnit: 0 });
+    const lineaVacia = this.lineas.find(
+      l => !l.idProducto && !l.busquedaProducto.trim()
+    );
+    if (lineaVacia) {
+      this.mostrarAvisoEnLinea(
+        lineaVacia,
+        'Seleccione un producto en esta fila antes de agregar otra.'
+      );
+      return;
+    }
+    this.lineas.push(this.crearLineaVacia());
   }
 
   quitarLinea(i: number): void {
@@ -268,9 +476,14 @@ export class CompraListaComponent implements OnInit {
 
   // Al elegir un producto se sugiere su último precio de compra
   alElegirProducto(linea: LineaForm): void {
-    const p = this.productos().find(x => x.id_producto === Number(linea.idProducto));
+    const p = this.productos().find(x => {
+      const raw = x as any;
+      const id = raw.idProducto ?? raw.id_producto;
+      return Number(id) === Number(linea.idProducto);
+    });
     if (p && !linea.costoUnit) {
-      linea.costoUnit = Number(p.precio_compra) || 0;
+      const raw = p as any;
+      linea.costoUnit = Number(raw.precio_compra ?? raw.precioCompra) || 0;
     }
   }
 
@@ -295,7 +508,7 @@ export class CompraListaComponent implements OnInit {
     this.formError.set('');
 
     if (!this.idProveedor) {
-      this.formError.set('Seleccione un proveedor.');
+      this.formError.set('Seleccione un proveedor de la lista.');
       return;
     }
     if (!this.fecCompra) {
@@ -321,7 +534,13 @@ export class CompraListaComponent implements OnInit {
         return;
       }
       if (ids.has(Number(l.idProducto))) {
-        this.formError.set('Un producto está repetido. Súmelo en una sola línea.');
+        const lineaPrevia = this.lineas.find(
+          prev => prev.idProducto !== null && Number(prev.idProducto) === Number(l.idProducto)
+        );
+        this.mostrarAvisoEnLinea(
+          lineaPrevia ?? l,
+          'Este producto ya está agregado aquí; sume la cantidad en esta fila.'
+        );
         return;
       }
       ids.add(Number(l.idProducto));

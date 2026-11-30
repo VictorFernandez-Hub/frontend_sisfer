@@ -5,3 +5,15 @@
 
 <app-global-modal></app-global-modal>
 
+@if (authService.mensajeSesionExpirada()) {
+  <div class="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center"
+    style="background: rgba(0,0,0,.45); z-index: 3000;">
+    <div class="bg-white rounded shadow p-4 text-center" style="min-width: 320px; max-width: 420px;">
+      <div class="fw-bold mb-2 text-warning-emphasis">Sesión caducada</div>
+      <div class="mb-3">{{ authService.mensajeSesionExpirada() }}</div>
+      <button type="button" class="btn btn-primary px-4" (click)="authService.confirmarSesionExpiradaYRedirigir()">
+        Aceptar
+      </button>
+    </div>
+  </div>
+}

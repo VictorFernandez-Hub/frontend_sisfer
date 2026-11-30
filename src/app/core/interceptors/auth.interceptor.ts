@@ -1,10 +1,10 @@
 import { HttpInterceptorFn, HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { Router } from '@angular/router';
 import { catchError, throwError } from 'rxjs';
+import { AuthService } from '../services/auth.service';
 
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
-  const router = inject(Router);
+  const authService = inject(AuthService);
 
   // Adjuntamos cookies de sesión
   const authReq = req.clone({
@@ -13,13 +13,13 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
 
   return next(authReq).pipe(
     catchError((error: HttpErrorResponse) => {
-      // SOLO redirigir al login si la sesión expiro o no existe (401)
-      if (error.status === 401) {
-        localStorage.clear();
-        sessionStorage.clear();
-        router.navigate(['/auth/login']);
+      const esRutaAuth = req.url.includes('/api/auth/');
+
+      // Si la sesión expiró o no existe (401) fuera de /api/auth/, mostramos el aviso y esperamos "Aceptar"
+      if (error.status === 401 && !esRutaAuth) {
+        authService.avisarSesionExpirada();
       }
-      
+
       // Si es 403 (Permisos insuficientes), simplemente mostramos el error sin destruir la sesión
       if (error.status === 403) {
         console.warn('No tienes permisos suficientes para acceder a este recurso.');

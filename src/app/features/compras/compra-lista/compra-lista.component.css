@@ -11,3 +11,10 @@
   background-color: #f97316;
   border-color: #f97316;
 }
+
+/* Desplegable de búsqueda dentro del modal */
+.dropdown-buscador {
+  z-index: 1060;
+  max-height: 200px;
+  overflow-y: auto;
+}

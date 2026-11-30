@@ -1,16 +1,17 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, DestroyRef, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { UsuarioService } from '../servicios/usuario.service';
+import { RolService } from '../servicios/rol.service';
 import { BuscadorComponent } from '../../../shared/components/buscador/buscador.component';
 import { VentanaErrorComponent } from '../../../shared/components/ventana-error/ventana-error.component';
 import { UsuarioResponseDTO } from '../modelos/usuario.model';
-import { HttpErrorResponse } from '@angular/common/http';
 import { NotificationService } from '../../../core/services/notification.service';
 import { ConsultaIdentidadService } from '../../../core/services/consulta-identidad.service';
 import { extraerMensajeError } from '../../../shared/utils/http-error.util';
 import { enmascararNombre } from '../../../shared/utils/privacidad.util';
-import { RolService } from '../servicios/rol.service';
 
 declare var bootstrap: any;
 
@@ -24,24 +25,30 @@ declare var bootstrap: any;
 export class UsuarioListaComponent implements OnInit {
   private usuarioService = inject(UsuarioService);
   private consulta = inject(ConsultaIdentidadService);
+  private fb = inject(FormBuilder);
+  private rolService = inject(RolService);
+  private destroyRef = inject(DestroyRef);
+  notificationService = inject(NotificationService);
+
   avisoDocumento = signal('');
   errorDocumento = signal('');
   private ultimaConsulta = '';
   private documentoIncorrecto = false;
-  notificationService = inject(NotificationService);
-  private fb = inject(FormBuilder);
-  private rolService = inject(RolService);
-  rolesDisponibles = signal<any[]>([]);
+  private ultimoFiltro = '';
 
+  rolesDisponibles = signal<any[]>([]);
   usuarios = signal<UsuarioResponseDTO[]>([]);
   private usuariosOriginales: UsuarioResponseDTO[] = [];
-  cargando: boolean = true;
+  cargando = signal<boolean>(true);
+  eliminandoId = signal<number | null>(null);
+  guardando = signal<boolean>(false);
+
   usuarioParaEditar = signal<UsuarioResponseDTO | null>(null);
   hidePassword = signal<boolean>(true);
   avisoGuardado = signal('');
   mostrarClave = signal(false);
   mostrarReglas = signal(false);
-  private reglasTimer: any;
+  private reglasTimer: ReturnType<typeof setTimeout> | null = null;
 
   usuarioForm: FormGroup = this.fb.group({
     idUsuario: [null],
@@ -61,7 +68,18 @@ export class UsuarioListaComponent implements OnInit {
 
   ngOnInit(): void {
     this.obtenerUsuarios();
-    this.rolService.listar().subscribe(data => this.rolesDisponibles.set(data));
+    this.rolService
+      .listar()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (data) => this.rolesDisponibles.set(data),
+        error: (err: HttpErrorResponse) => {
+          this.notificationService.mostrar(
+            extraerMensajeError(err, 'No se pudieron cargar los roles.'),
+            'error'
+          );
+        }
+      });
   }
 
   togglePasswordVisibility(): void {
@@ -72,29 +90,38 @@ export class UsuarioListaComponent implements OnInit {
     const input = event.target as HTMLInputElement;
     const limpio = input.value.replace(/[^0-9]/g, '').slice(0, 8);
     this.usuarioForm.get('dni')?.setValue(limpio, { emitEvent: false });
-    if (limpio.length !== 8 || limpio === this.ultimaConsulta) return;
+
+    if (limpio.length !== 8 || limpio === this.ultimaConsulta) {
+      return;
+    }
+
     this.ultimaConsulta = limpio;
+    this.errorDocumento.set('');
     this.avisoDocumento.set('Buscando datos...');
-    this.consulta.dni(limpio).subscribe({
-      next: datos => {
-        if (!datos.nombreCompleto) {
+
+    this.consulta
+      .dni(limpio)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (datos) => {
+          if (!datos.nombreCompleto) {
+            this.avisoDocumento.set('');
+            this.documentoIncorrecto = true;
+            this.usuarioForm.patchValue({ nombresCompleto: '' });
+            this.errorDocumento.set('El DNI es incorrecto.');
+            return;
+          }
+          this.documentoIncorrecto = false;
+          this.usuarioForm.patchValue({ nombresCompleto: datos.nombreCompleto });
+          this.avisoDocumento.set('Datos encontrados. Revise el nombre antes de guardar.');
+        },
+        error: (err: HttpErrorResponse) => {
           this.avisoDocumento.set('');
           this.documentoIncorrecto = true;
           this.usuarioForm.patchValue({ nombresCompleto: '' });
-          this.errorDocumento.set('El DNI es incorrecto.');
-          return;
+          this.errorDocumento.set(extraerMensajeError(err, 'El DNI es incorrecto.'));
         }
-        this.documentoIncorrecto = false;
-        this.usuarioForm.patchValue({ nombresCompleto: datos.nombreCompleto });
-        this.avisoDocumento.set('Datos encontrados. Revise el nombre antes de guardar.');
-      },
-      error: (err: HttpErrorResponse) => {
-        this.avisoDocumento.set('');
-        this.documentoIncorrecto = true;
-        this.usuarioForm.patchValue({ nombresCompleto: '' });
-        this.errorDocumento.set(extraerMensajeError(err, 'El DNI es incorrecto.'));
-      }
-    });
+      });
   }
 
   nombreVisible(nombre: string): string {
@@ -127,62 +154,92 @@ export class UsuarioListaComponent implements OnInit {
   tieneMinimo(valor: string): boolean {
     return (valor || '').length >= 8;
   }
+
   tieneMayuscula(valor: string): boolean {
     return /[A-Z]/.test(valor || '');
   }
+
   tieneNumero(valor: string): boolean {
     return /[0-9]/.test(valor || '');
   }
+
   tieneSimbolo(valor: string): boolean {
     return /[^A-Za-z0-9]/.test(valor || '');
   }
+
   claveSegura(valor: string): boolean {
-    return this.tieneMinimo(valor) && this.tieneMayuscula(valor)
-      && this.tieneNumero(valor) && this.tieneSimbolo(valor);
+    return (
+      this.tieneMinimo(valor) &&
+      this.tieneMayuscula(valor) &&
+      this.tieneNumero(valor) &&
+      this.tieneSimbolo(valor)
+    );
   }
 
   filtrarUsuarios(termino: string): void {
-    const filtro = termino.trim().toLowerCase();
-    if (!filtro) {
+    this.ultimoFiltro = termino.trim().toLowerCase();
+    if (!this.ultimoFiltro) {
       this.usuarios.set(this.usuariosOriginales);
       return;
     }
-    const resultados = this.usuariosOriginales.filter(usuario => {
+
+    const resultados = this.usuariosOriginales.filter((usuario) => {
       const cuenta = usuario.cuenta?.toLowerCase() || '';
       const nombres = usuario.nombresCompleto?.toLowerCase() || '';
       const email = usuario.email?.toLowerCase() || '';
       const telefono = usuario.telefono?.toLowerCase() || '';
       const dni = usuario.dni?.toLowerCase() || '';
-      return cuenta.includes(filtro) || nombres.includes(filtro)
-        || email.includes(filtro) || telefono.includes(filtro) || dni.includes(filtro);
+      return (
+        cuenta.includes(this.ultimoFiltro) ||
+        nombres.includes(this.ultimoFiltro) ||
+        email.includes(this.ultimoFiltro) ||
+        telefono.includes(this.ultimoFiltro) ||
+        dni.includes(this.ultimoFiltro)
+      );
     });
+
     this.usuarios.set(resultados);
   }
 
   obtenerUsuarios(): void {
-    this.cargando = true;
-    this.usuarioService.listarUsuarios().subscribe({
-      next: (data) => {
-        this.usuariosOriginales = data;
-        this.usuarios.set(data);
-        this.cargando = false;
-      },
-      error: (err) => {
-        console.error('Error al consultar la Base de Datos:', err);
-        this.cargando = false;
-      }
-    });
+    this.cargando.set(true);
+    this.usuarioService
+      .listarUsuarios()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (data) => {
+          this.usuariosOriginales = data;
+          this.filtrarUsuarios(this.ultimoFiltro);
+          this.cargando.set(false);
+        },
+        error: (err: HttpErrorResponse) => {
+          console.error('Error al consultar la Base de Datos:', err);
+          this.notificationService.mostrar(
+            extraerMensajeError(err, 'No se pudo obtener la lista de usuarios.'),
+            'error'
+          );
+          this.cargando.set(false);
+        }
+      });
   }
 
   prepararNuevoUsuario(): void {
     this.usuarioParaEditar.set(null);
     this.mostrarClave.set(false);
+    this.documentoIncorrecto = false;
+    this.ultimaConsulta = '';
+    this.avisoDocumento.set('');
+    this.errorDocumento.set('');
     this.usuarioForm.reset({ estado: 'INACTIVO', codigoRol: 'VENDEDOR' });
   }
 
   editarUsuario(usuario: UsuarioResponseDTO): void {
     this.usuarioParaEditar.set(usuario);
     this.mostrarClave.set(false);
+    this.documentoIncorrecto = false;
+    this.ultimaConsulta = usuario.dni || '';
+    this.avisoDocumento.set('');
+    this.errorDocumento.set('');
     this.usuarioForm.patchValue({
       idUsuario: usuario.idUsuario,
       cuenta: usuario.cuenta,
@@ -201,22 +258,27 @@ export class UsuarioListaComponent implements OnInit {
   }
 
   guardarUsuario(): void {
+    if (this.guardando()) {
+      return;
+    }
+
     if (this.documentoIncorrecto) {
       this.errorDocumento.set('El DNI es incorrecto.');
       return;
     }
-    const email = this.usuarioForm.value.email || '';
-    const telefono = this.usuarioForm.value.telefono || '';
-    const dni = this.usuarioForm.value.dni || '';
+
+    const email = (this.usuarioForm.value.email || '').trim();
+    const telefono = (this.usuarioForm.value.telefono || '').trim();
+    const dni = (this.usuarioForm.value.dni || '').trim();
     const tipo = this.usuarioForm.value.tipoContrato;
     const inicio = this.usuarioForm.value.fecInicio;
     const fin = this.usuarioForm.value.fecFin;
 
-    if (!this.usuarioForm.value.cuenta) {
+    if (!this.usuarioForm.value.cuenta?.trim()) {
       this.avisoGuardado.set('Ingrese la cuenta del usuario.');
       return;
     }
-    if (!this.usuarioForm.value.nombresCompleto) {
+    if (!this.usuarioForm.value.nombresCompleto?.trim()) {
       this.avisoGuardado.set('Ingrese los nombres y apellidos.');
       return;
     }
@@ -259,12 +321,6 @@ export class UsuarioListaComponent implements OnInit {
       }
     }
 
-    // bloque que exige la clave
-    //if (!this.usuarioParaEditar() && !this.usuarioForm.value.clave) {
-      //this.avisoGuardado.set('La clave es obligatoria al crear un usuario.');
-      //return;
-    //}
-
     const clave = this.usuarioForm.value.clave;
     const confirmar = this.usuarioForm.value.confirmarClave;
 
@@ -277,84 +333,144 @@ export class UsuarioListaComponent implements OnInit {
       return;
     }
 
-    const datosUsuario = this.usuarioForm.value;
+    const datosUsuario = {
+      ...this.usuarioForm.value,
+      email,
+      telefono,
+      dni
+    };
+
+    this.guardando.set(true);
 
     if (this.usuarioParaEditar()) {
-      this.usuarioService.actualizarUsuario(datosUsuario.idUsuario, datosUsuario).subscribe({
-        next: () => {
-          this.avisoGuardado.set(this.mensajeSegunEstado(datosUsuario.estado, false));
-          this.obtenerUsuarios();
-        },
-        error: (err) => {
-          const texto = typeof err.error === 'string' ? err.error : 'No se guardó el usuario.';
-          this.avisoGuardado.set(texto);
-        }
-      });
+      this.usuarioService
+        .actualizarUsuario(datosUsuario.idUsuario, datosUsuario)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: () => {
+            this.guardando.set(false);
+            this.avisoGuardado.set(this.mensajeSegunEstado(datosUsuario.estado, false));
+            this.obtenerUsuarios();
+          },
+          error: (err: HttpErrorResponse) => {
+            this.guardando.set(false);
+            this.avisoGuardado.set(extraerMensajeError(err, 'No se guardó el usuario.'));
+          }
+        });
     } else {
-      this.usuarioService.crearUsuario(datosUsuario).subscribe({
-        next: () => {
-          this.avisoGuardado.set(this.mensajeSegunEstado(datosUsuario.estado, true));
-          this.obtenerUsuarios();
-        },
-        error: (err) => {
-        const texto = typeof err.error === 'string' ? err.error : 'No se guardó el usuario.';
-        this.avisoGuardado.set(texto);
-        }
-      });
+      this.usuarioService
+        .crearUsuario(datosUsuario)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: () => {
+            this.guardando.set(false);
+            this.avisoGuardado.set(this.mensajeSegunEstado(datosUsuario.estado, true));
+            this.obtenerUsuarios();
+          },
+          error: (err: HttpErrorResponse) => {
+            this.guardando.set(false);
+            this.avisoGuardado.set(extraerMensajeError(err, 'No se guardó el usuario.'));
+          }
+        });
     }
   }
 
   private mensajeSegunEstado(estado: string, esNuevo: boolean): string {
-      if (esNuevo) {
-          return 'Usuario creado. Se envió el correo de activación.';
-      }
-      if (estado === 'INACTIVO') {
-         return 'Usuario inactivo. Debe comunicarse con el administrador del negocio.';
-      }
-      if (estado === 'BLOQUEADO') {
-        return 'Usuario bloqueado. Debe comunicarse con el área de sistemas.';
-      }
-        return '¡Usuario actualizado exitosamente!';
-      }
+    if (esNuevo) {
+      return 'Usuario creado. Se envió el correo de activación.';
+    }
+    if (estado === 'INACTIVO') {
+      return 'Usuario inactivo. Debe comunicarse con el administrador del negocio.';
+    }
+    if (estado === 'BLOQUEADO') {
+      return 'Usuario bloqueado. Debe comunicarse con el área de sistemas.';
+    }
+    return '¡Usuario actualizado exitosamente!';
+  }
 
   aceptarAviso(): void {
     const texto = this.avisoGuardado();
-    const cierra = texto.includes('exitosamente')
-      || texto.includes('inactivo')
-      || texto.includes('bloqueado');
+    const cierra =
+      texto.includes('exitosamente') ||
+      texto.includes('inactivo') ||
+      texto.includes('bloqueado');
     this.avisoGuardado.set('');
-    if (cierra) this.cerrarModal();
+    if (cierra) {
+      this.cerrarModal();
+    }
   }
 
-  eliminarUsuario(idUsuario: number): void {
-    if (confirm('¿Está seguro de eliminar este usuario?')) {
-      this.usuarioService.eliminarUsuario(idUsuario).subscribe({
-        next: () => this.obtenerUsuarios(),
-        error: (err) => console.error('Error al eliminar usuario:', err)
-      });
+  eliminarUsuario(idUsuario: number | undefined): void {
+    if (!idUsuario || this.eliminandoId() !== null) {
+      return;
     }
+
+    if (!confirm('¿Está seguro de eliminar este usuario?')) {
+      return;
+    }
+
+    this.eliminandoId.set(idUsuario);
+
+    this.usuarioService
+      .eliminarUsuario(idUsuario)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.usuariosOriginales = this.usuariosOriginales.filter(
+            (u) => u.idUsuario !== idUsuario
+          );
+          this.filtrarUsuarios(this.ultimoFiltro);
+          this.eliminandoId.set(null);
+          this.notificationService.mostrar('Usuario eliminado exitosamente.', 'success');
+        },
+        error: (err: HttpErrorResponse) => {
+          console.error('Error al eliminar usuario:', err);
+          this.eliminandoId.set(null);
+          this.notificationService.mostrar(
+            extraerMensajeError(
+              err,
+              'No se pudo eliminar el usuario. Verifique si tiene registros asociados.'
+            ),
+            'error'
+          );
+        }
+      });
   }
 
   resetearFormulario(): void {
     this.usuarioForm.reset({
       idUsuario: this.usuarioParaEditar()?.idUsuario || null,
-      estado: 'INACTIVO'
+      estado: 'INACTIVO',
+      codigoRol: 'VENDEDOR'
     });
   }
 
   reenviarActivacion(): void {
     const id = this.usuarioParaEditar()?.idUsuario;
-    if (!id) return;
-      this.usuarioService.reenviarActivacion(id).subscribe({
-        next: () => this.avisoGuardado.set('El correo de activación fue enviado. Revise la bandeja de entrada.'),
-        error: () => this.notificationService.mostrar('No se pudo reenviar.', 'error')
-    });
+    if (!id) {
+      return;
+    }
+    this.usuarioService
+      .reenviarActivacion(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () =>
+          this.avisoGuardado.set(
+            'El correo de activación fue enviado. Revise la bandeja de entrada.'
+          ),
+        error: (err: HttpErrorResponse) =>
+          this.notificationService.mostrar(
+            extraerMensajeError(err, 'No se pudo reenviar.'),
+            'error'
+          )
+      });
   }
 
   private cerrarModal(): void {
     const modalElement = document.getElementById('modalRegistroUsuario');
     if (modalElement) {
-      const modal = bootstrap.Modal.getInstance(modalElement) || new bootstrap.Modal(modalElement);
+      const modal =
+        bootstrap.Modal.getInstance(modalElement) || new bootstrap.Modal(modalElement);
       modal.hide();
     }
   }

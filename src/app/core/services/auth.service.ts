@@ -13,6 +13,10 @@ export class AuthService {
   readonly usuarioActual = signal<string | null>(this.obtenerUsuarioStorage());
   readonly rolesActuales = signal<string[]>(this.obtenerRolesStorage());
 
+  private readonly _mensajeSesionExpirada = signal<string>('');
+  readonly mensajeSesionExpirada = this._mensajeSesionExpirada.asReadonly();
+  private redirigiendoPorSesion = false;
+
   constructor(
     private http: HttpClient,
     private router: Router
@@ -21,48 +25,59 @@ export class AuthService {
   login(credentials: { cuenta: string; clave: string }): Observable<any> {
     return this.http.post<any>(`${this.apiUrl}/login`, credentials, { withCredentials: true }).pipe(
       tap((res) => {
-        if (!res?.requiere2fa) {
-          this.guardarSesionLocal(res);
+        this._mensajeSesionExpirada.set('');
+
+        if (res?.cuenta) {
+          localStorage.setItem('usuario', res.cuenta);
+          this.usuarioActual.set(res.cuenta);
+        }
+
+        if (res?.roles) {
+          const rolesArray = Array.isArray(res.roles) ? res.roles : [res.roles];
+          localStorage.setItem('roles', JSON.stringify(rolesArray));
+          this.rolesActuales.set(rolesArray);
+        }
+
+        if (res?.token) {
+          localStorage.setItem('token', res.token);
         }
       })
     );
   }
 
-  verificar2fa(codigo: string, confiarDispositivo: boolean = true): Observable<any> {
+  verificar2fa(codigo: string, confiarDispositivo: boolean): Observable<any> {
     return this.http.post<any>(
       `${this.apiUrl}/verificar-2fa`,
       { codigo, confiarDispositivo },
       { withCredentials: true }
     ).pipe(
       tap((res) => {
-        this.guardarSesionLocal(res);
+        this._mensajeSesionExpirada.set('');
+
+        if (res?.cuenta) {
+          localStorage.setItem('usuario', res.cuenta);
+          this.usuarioActual.set(res.cuenta);
+        }
+
+        if (res?.roles) {
+          const rolesArray = Array.isArray(res.roles) ? res.roles : [res.roles];
+          localStorage.setItem('roles', JSON.stringify(rolesArray));
+          this.rolesActuales.set(rolesArray);
+        }
+
+        if (res?.token) {
+          localStorage.setItem('token', res.token);
+        }
       })
     );
   }
 
   reenviar2fa(): Observable<any> {
-    return this.http.post<any>(
+    return this.http.post(
       `${this.apiUrl}/reenviar-2fa`,
       {},
-      { withCredentials: true }
+      { withCredentials: true, responseType: 'text' }
     );
-  }
-
-  private guardarSesionLocal(res: any): void {
-    if (res?.cuenta) {
-      localStorage.setItem('usuario', res.cuenta);
-      this.usuarioActual.set(res.cuenta);
-    }
-
-    if (res?.roles) {
-      const rolesArray = Array.isArray(res.roles) ? res.roles : [res.roles];
-      localStorage.setItem('roles', JSON.stringify(rolesArray));
-      this.rolesActuales.set(rolesArray);
-    }
-
-    if (res?.token) {
-      localStorage.setItem('token', res.token);
-    }
   }
 
   // recuperacion de clave
@@ -94,6 +109,7 @@ export class AuthService {
   tieneRol(rolesPermitidos: string[]): boolean {
     const misRoles = this.rolesActuales();
     if (!misRoles || misRoles.length === 0) return false;
+    // El administrador del sistema tiene acceso a todo (igual que en SecurityConfig del backend)
     if (misRoles.includes('ADMIN_SISTEMA') || misRoles.includes('ROLE_ADMIN_SISTEMA')) return true;
     return rolesPermitidos.some(rolPermitido => misRoles.includes(rolPermitido));
   }
@@ -119,6 +135,23 @@ export class AuthService {
     sessionStorage.clear();
     this.usuarioActual.set(null);
     this.rolesActuales.set([]);
+  }
+
+  public avisarSesionExpirada(mensaje = 'Tu sesión ha expirado. Inicia sesión nuevamente para continuar.'): void {
+    if (this.redirigiendoPorSesion) return;
+    if (this.router.url.startsWith('/auth/login')) return;
+    this._mensajeSesionExpirada.set(mensaje);
+  }
+
+  public confirmarSesionExpiradaYRedirigir(): void {
+    if (this.redirigiendoPorSesion) return;
+    this.redirigiendoPorSesion = true;
+    this._mensajeSesionExpirada.set('');
+    this.limpiarEstadoLocal();
+
+    this.router.navigate(['/auth/login']).finally(() => {
+      this.redirigiendoPorSesion = false;
+    });
   }
 
   estaAutenticado(): boolean {
