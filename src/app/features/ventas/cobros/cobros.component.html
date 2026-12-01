@@ -3,10 +3,6 @@
     <h2>Datos para cobrar</h2>
   </header>
 
-  @if (error()) {
-  <div class="alert alert-danger py-2">{{ error() }}</div>
-  }
-
   <section class="cobros-bloque">
     <h5>Celular de Yape y Plin</h5>
     <div class="d-flex flex-wrap gap-2 align-items-center">
@@ -55,13 +51,3 @@
     </ul>
   </section>
 </div>
-
-@if (aviso()) {
-<div class="cobros-aviso" role="dialog" aria-modal="true">
-  <div class="cobros-aviso-caja">
-    <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
-    <p>{{ aviso() }}</p>
-    <button type="button" class="btn cobros-btn px-4" (click)="aviso.set('')">Listo</button>
-  </div>
-</div>
-}

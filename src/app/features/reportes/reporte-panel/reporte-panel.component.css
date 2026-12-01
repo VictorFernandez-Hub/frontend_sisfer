@@ -9,11 +9,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+  margin-bottom: 1rem;
   padding: 0.85rem 1.1rem;
   border-radius: 14px;
   border-left: 6px solid #ffa500;
   background: #fff;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
 }
 
 .reportes-barra h2 {
@@ -56,13 +58,11 @@
   font-weight: 600;
 }
 
-/* Alto fijo: el aviso de fechas no empuja las tarjetas */
-.aviso-fechas {
-  min-height: 1.5rem;
-  padding: 0.25rem 0.25rem 0;
+/* Tarjetas como las de Ventas, con el movimiento de las de Kardex */
+.tarjetas {
+  margin-top: 0.25rem;
 }
 
-/* Tarjetas como las de Ventas, con el movimiento de las de Kardex */
 .tarjeta-resumen {
   background: #fff;
   border-radius: 14px !important;

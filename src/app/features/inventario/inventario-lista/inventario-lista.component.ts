@@ -1,7 +1,8 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { BuscadorComponent } from '../../../shared/components/buscador/buscador.component';
 import { extraerMensajeError } from '../../../shared/utils/http-error.util';
 import { descargarExcel, imprimirPdf } from '../../../shared/utils/exportar.util';
@@ -34,6 +35,7 @@ export class InventarioListaComponent implements OnInit {
   private readonly ajusteService = inject(AjusteService);
   private readonly authService = inject(AuthService);
   private readonly notificacion = inject(NotificationService);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly puedeAjustar = this.authService.tieneRol([
     'ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO'
@@ -42,7 +44,6 @@ export class InventarioListaComponent implements OnInit {
   productos = signal<Producto[]>([]);
   cargando = signal<boolean>(false);
   guardando = signal<boolean>(false);
-  errorMessage = signal<string>('');
   termino = signal<string>('');
   filtroNivel = signal<FiltroNivel>('TODOS');
   filtroCategoria = signal<string>('');   // vacío = todas las categorías
@@ -56,7 +57,6 @@ export class InventarioListaComponent implements OnInit {
   cantidadAjuste = 1;
   costoAjuste = 0;
   observacionAjuste = '';
-  errorAjuste = '';
 
   // Tarjetas de resumen de arriba
   resumen = computed(() => {
@@ -123,18 +123,20 @@ export class InventarioListaComponent implements OnInit {
 
   cargarInventario(): void {
     this.cargando.set(true);
-    this.errorMessage.set('');
     // Solo productos activos: son los que cuentan para el inventario
-    this.productoService.obtenerProductosActivos().subscribe({
-      next: (data) => {
-        this.productos.set(data);
-        this.cargando.set(false);
-      },
-      error: (err: HttpErrorResponse) => {
-        this.errorMessage.set(extraerMensajeError(err, 'No se pudo cargar el inventario.'));
-        this.cargando.set(false);
-      }
-    });
+    this.productoService
+      .obtenerProductosActivos()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (data) => {
+          this.productos.set(data);
+          this.cargando.set(false);
+        },
+        error: (err: HttpErrorResponse) => {
+          this.notificacion.mostrar(extraerMensajeError(err, 'No se pudo cargar el inventario.'), 'error');
+          this.cargando.set(false);
+        }
+      });
   }
 
   filtrarProductos(termino: string): void {
@@ -242,7 +244,6 @@ export class InventarioListaComponent implements OnInit {
     this.cantidadAjuste = 1;
     this.costoAjuste = Number(p.precio_compra ?? 0);
     this.observacionAjuste = '';
-    this.errorAjuste = '';
   }
 
   cerrarAjuste(): void {
@@ -257,45 +258,52 @@ export class InventarioListaComponent implements OnInit {
   }
 
   confirmarAjuste(): void {
+    if (this.guardando()) return;
     const p = this.productoAjuste;
     if (!p?.id_producto) return;
-    this.errorAjuste = '';
+
     if (!(Number(this.cantidadAjuste) > 0)) {
-      this.errorAjuste = 'La cantidad debe ser mayor a 0.';
+      this.notificacion.mostrar('La cantidad debe ser mayor a 0.', 'error');
       return;
     }
     if (!this.observacionAjuste.trim()) {
-      this.errorAjuste = 'Explique por qué se hace el ajuste.';
+      this.notificacion.mostrar('Explique por qué se hace el ajuste.', 'error');
       return;
     }
     if (this.esEntrada() && !(Number(this.costoAjuste) > 0)) {
-      this.errorAjuste = 'La entrada necesita el costo de esas unidades.';
+      this.notificacion.mostrar('La entrada necesita el costo de esas unidades.', 'error');
       return;
     }
     if (!this.esEntrada() && Number(this.cantidadAjuste) > Number(p.stock_actual ?? 0)) {
-      this.errorAjuste = `Solo hay ${p.stock_actual} unidades para dar de baja.`;
+      this.notificacion.mostrar(`Solo hay ${p.stock_actual} unidades para dar de baja.`, 'error');
       return;
     }
 
     this.guardando.set(true);
-    this.ajusteService.registrar({
-      idProducto: p.id_producto,
-      tipo: this.esEntrada() ? 'ENTRADA' : 'SALIDA',
-      cantidad: Number(this.cantidadAjuste),
-      motivo: this.motivoAjuste,
-      observacion: this.observacionAjuste.trim(),
-      costoUnit: this.esEntrada() ? Number(this.costoAjuste) : null
-    }).subscribe({
-      next: (r) => {
-        this.guardando.set(false);
-        this.productoAjuste = null;
-        this.notificacion.mostrar(`Ajuste ${r.numero} confirmado. El inventario y el kardex ya quedaron actualizados.`, 'success');
-        this.cargarInventario();
-      },
-      error: (err: HttpErrorResponse) => {
-        this.guardando.set(false);
-        this.errorAjuste = extraerMensajeError(err, 'No se pudo confirmar el ajuste.');
-      }
-    });
+    this.ajusteService
+      .registrar({
+        idProducto: p.id_producto,
+        tipo: this.esEntrada() ? 'ENTRADA' : 'SALIDA',
+        cantidad: Number(this.cantidadAjuste),
+        motivo: this.motivoAjuste,
+        observacion: this.observacionAjuste.trim(),
+        costoUnit: this.esEntrada() ? Number(this.costoAjuste) : null
+      })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.guardando.set(false);
+          this.productoAjuste = null;
+          this.notificacion.mostrar(
+            `Ajuste ${r.numero} confirmado. El inventario y el kardex ya quedaron actualizados.`,
+            'success'
+          );
+          this.cargarInventario();
+        },
+        error: (err: HttpErrorResponse) => {
+          this.guardando.set(false);
+          this.notificacion.mostrar(extraerMensajeError(err, 'No se pudo confirmar el ajuste.'), 'error');
+        }
+      });
   }
 }

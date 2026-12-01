@@ -1,4 +1,4 @@
-<div class="container-fluid px-4 mt-4 d-flex gap-2">
+<div class="container-fluid px-4 mt-4 d-flex flex-wrap gap-2">
   <button type="button" class="btn btn-light ms-auto d-flex align-items-center gap-2 shadow-sm"
     (click)="cargarMovimientos()" [disabled]="cargando()">
     <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
@@ -16,7 +16,7 @@
   </button>
 </div>
 
-<div class="container-fluid mt-4">
+<div class="container-fluid px-4 mt-4">
   <h2 class="text-white text-center mt-4 mb-3 fw-bold">Kardex de Movimientos</h2>
 
   <!-- Resumen: al tocar Entradas o Salidas se filtra la tabla -->
@@ -54,9 +54,9 @@
     (alBuscar)="filtrarMovimientos($event)">
   </app-buscador>
 
-  <!-- Filtros: tipo de movimiento, producto y rango de fechas -->
-  <div class="d-flex flex-wrap align-items-end gap-3 mb-3">
-    <div>
+  <!-- Filtros: distribución flexible y ordenada en cualquier resolución -->
+  <div class="kardex-filtros mb-3">
+    <div class="kardex-filtro-campo">
       <label for="kardexTipo" class="form-label text-white small mb-1">Tipo de movimiento</label>
       <select id="kardexTipo" class="form-select form-select-sm"
         [value]="filtroTipo()" (change)="cambiarTipo($event)">
@@ -69,7 +69,8 @@
         <option value="ANULACION_VENTA">Anulación de venta</option>
       </select>
     </div>
-    <div>
+
+    <div class="kardex-filtro-campo">
       <label for="kardexProducto" class="form-label text-white small mb-1">Producto</label>
       <select id="kardexProducto" class="form-select form-select-sm"
         [value]="filtroProducto()" (change)="cambiarProducto($event)">
@@ -79,7 +80,8 @@
         }
       </select>
     </div>
-    <div>
+
+    <div class="kardex-filtro-campo">
       <label for="kardexDocumento" class="form-label text-white small mb-1">Documento</label>
       <select id="kardexDocumento" class="form-select form-select-sm"
         [value]="filtroDocumento()" (change)="cambiarDocumento($event)">
@@ -89,7 +91,8 @@
         <option value="AJUSTE">Ajuste</option>
       </select>
     </div>
-    <div>
+
+    <div class="kardex-filtro-campo">
       <label for="kardexUsuario" class="form-label text-white small mb-1">Usuario</label>
       <select id="kardexUsuario" class="form-select form-select-sm"
         [value]="filtroUsuario()" (change)="cambiarUsuario($event)">
@@ -99,7 +102,8 @@
         }
       </select>
     </div>
-    <div>
+
+    <div class="kardex-filtro-periodo">
       <label class="form-label text-white small mb-1 d-block">Período</label>
       <div class="btn-group btn-group-sm" role="group" aria-label="Períodos rápidos">
         <button type="button" class="btn btn-light" (click)="rangoHoy()">Hoy</button>
@@ -107,43 +111,51 @@
         <button type="button" class="btn btn-light" (click)="rangoEsteMes()">Este mes</button>
       </div>
     </div>
-    <div>
-      <label for="kardexDesde" class="form-label text-white small mb-1">Desde</label>
-      <input id="kardexDesde" type="date" class="form-control form-control-sm"
-        [value]="desde()" (change)="cambiarDesde($event)">
+
+    <!-- Rango Desde - Hasta agrupado y decorado -->
+    <div class="kardex-rango-fechas" role="group" aria-label="Rango de fechas">
+      <span class="kardex-rango-etiqueta">
+        <i class="bi bi-calendar-range" aria-hidden="true"></i>
+        <span>Rango</span>
+      </span>
+      <div class="kardex-rango-campos">
+        <div class="kardex-filtro-fecha">
+          <label for="kardexDesde" class="form-label small mb-1">Desde</label>
+          <input id="kardexDesde" type="date" class="form-control form-control-sm"
+            [value]="desde()" (change)="cambiarDesde($event)">
+        </div>
+        <span class="kardex-rango-separador" aria-hidden="true">→</span>
+        <div class="kardex-filtro-fecha">
+          <label for="kardexHasta" class="form-label small mb-1">Hasta</label>
+          <input id="kardexHasta" type="date" class="form-control form-control-sm"
+            [value]="hasta()" (change)="cambiarHasta($event)">
+        </div>
+      </div>
     </div>
-    <div>
-      <label for="kardexHasta" class="form-label text-white small mb-1">Hasta</label>
-      <input id="kardexHasta" type="date" class="form-control form-control-sm"
-        [value]="hasta()" (change)="cambiarHasta($event)">
-    </div>
+
     @if (hayFiltros()) {
-    <button type="button" class="btn btn-sm btn-light" (click)="limpiarFiltros()">Quitar filtros</button>
+    <div class="kardex-filtro-accion">
+      <button type="button" class="btn btn-sm btn-light" (click)="limpiarFiltros()">Quitar filtros</button>
+    </div>
     }
   </div>
 
-  @if (errorMessage()) {
-  <div class="alert alert-danger d-flex align-items-center gap-2 py-2" role="alert">
-    <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-    <span>{{ errorMessage() }}</span>
-  </div>
-  }
-
   <div class="card shadow-sm border-0 overflow-hidden rounded-3">
     <div class="table-responsive">
-      <table id="tablaKardex" class="table table-hover table-sm text-nowrap align-middle mb-0">
+      <table id="tablaKardex" class="table table-hover table-sm text-nowrap align-middle mb-0 tabla-kardex">
         <thead class="table-light text-uppercase fs-7 border-bottom text-secondary">
           <tr>
-            <th scope="col" class="py-2 ps-3">Fecha</th>
-            <th scope="col" class="py-2">Producto</th>
-            <th scope="col" class="py-2">Tipo de movimiento</th>
-            <th scope="col" class="py-2">Documento</th>
-            <th scope="col" class="text-end py-2">Cantidad</th>
-            <th scope="col" class="text-end py-2">Stock anterior</th>
-            <th scope="col" class="text-end py-2">Stock actual</th>
-            <th scope="col" class="py-2 pe-3">Usuario</th>
+            <th scope="col">Fecha</th>
+            <th scope="col">Producto</th>
+            <th scope="col">Tipo de movimiento</th>
+            <th scope="col">Documento</th>
+            <th scope="col" class="text-end">Cantidad</th>
+            <th scope="col" class="text-end">Stock anterior</th>
+            <th scope="col" class="text-end">Stock actual</th>
+            <th scope="col">Usuario</th>
           </tr>
         </thead>
+
         <tbody>
           @if (cargando()) {
           <tr>
@@ -155,8 +167,8 @@
           } @else {
           @for (m of movimientosFiltrados(); track m.idKardex) {
           <tr class="border-bottom">
-            <td class="ps-3 text-secondary">{{ m.fecMov | date:'dd/MM/yyyy HH:mm' }}</td>
-            <td class="celda-producto">
+            <td class="text-secondary">{{ m.fecMov | date:'dd/MM/yyyy HH:mm' }}</td>
+            <td class="kardex-celda-producto">
               <div class="text-dark fw-semibold text-truncate">{{ m.producto }}</div>
               <div class="font-monospace small text-secondary">{{ m.codigo }}</div>
             </td>
@@ -173,17 +185,23 @@
             </td>
             <td class="text-end text-secondary">{{ m.stockAnt | number:'1.0-3' }}</td>
             <td class="text-end fw-semibold text-dark">{{ m.stockNuevo | number:'1.0-3' }}</td>
-            <td class="pe-3 text-secondary">{{ m.usuario }}</td>
+            <td class="text-secondary">{{ m.usuario }}</td>
           </tr>
           } @empty {
           <tr>
-            <td colspan="8" class="text-center py-5 text-secondary">
-              <i class="bi bi-journal-text fs-1 d-block mb-2" aria-hidden="true"></i>
-              @if (movimientos().length === 0) {
-              <span>Aún no hay movimientos. Se registran solos al confirmar una compra, una venta o un ajuste.</span>
-              } @else {
-              <span>Ningún movimiento coincide con la búsqueda o los filtros</span>
-              }
+            <td colspan="8" class="text-center py-5 bg-light">
+              <div class="d-flex flex-column align-items-center justify-content-center py-3">
+                <div class="text-secondary bg-white shadow-sm rounded-circle p-3 mb-3">
+                  <i class="bi bi-journal-text fs-3 text-muted" aria-hidden="true"></i>
+                </div>
+                @if (movimientos().length === 0) {
+                <h6 class="fw-bold text-dark mb-1">No se encontraron movimientos registrados</h6>
+                <p class="text-secondary small mb-0">Se registran solos al confirmar una compra, una venta o un ajuste.</p>
+                } @else {
+                <h6 class="fw-bold text-dark mb-1">Ningún movimiento coincide con los filtros</h6>
+                <p class="text-secondary small mb-0">Intenta cambiar los criterios de búsqueda o quitar los filtros activos.</p>
+                }
+              </div>
             </td>
           </tr>
           }

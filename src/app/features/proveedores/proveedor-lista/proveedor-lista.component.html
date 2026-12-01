@@ -1,14 +1,3 @@
-@if (errorFormulario()) {
-  <div class="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center"
-    style="background: rgba(0,0,0,.45); z-index: 2000;">
-    <div class="bg-white rounded-3 shadow p-4 text-center" style="width: 380px;">
-      <div class="fw-bold text-danger mb-2">Atención</div>
-      <div class="mb-3">{{ errorFormulario() }}</div>
-      <button type="button" class="btn btn-primary" (click)="errorFormulario.set('')">Aceptar</button>
-    </div>
-  </div>
-}
-
 @if (puedeGestionar()) {
 <div class="container-fluid px-4 mt-4 d-flex">
   <button type="button" class="btn text-white btn-naranja ms-auto d-flex align-items-center gap-2 shadow-sm" data-bs-toggle="modal"
@@ -27,13 +16,6 @@
   <app-buscador [placeholder]="'Buscar por RUC, razón social, nombre comercial o contacto...'"
     (alBuscar)="filtrarProveedores($event)">
   </app-buscador>
-
-  @if (errorMessage()) {
-  <div class="alert alert-danger d-flex align-items-center gap-2 py-2" role="alert">
-    <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-    <span>{{ errorMessage() }}</span>
-  </div>
-  }
 
   <div class="card shadow-sm border-0 overflow-hidden rounded-3">
     <div class="table-responsive">
@@ -166,13 +148,6 @@
       </div>
 
       <div class="modal-body p-4">
-        @if (errorFormulario()) {
-        <div class="alert alert-danger d-flex align-items-center gap-2 py-2" role="alert">
-          <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-          <span>{{ errorFormulario() }}</span>
-        </div>
-        }
-
         <form [formGroup]="proveedorForm" (ngSubmit)="guardarProveedor()" autocomplete="off">
           <h6 class="text-secondary mb-3">1. Datos de la empresa</h6>
           <div class="row g-3">
@@ -187,23 +162,23 @@
               </div>
 
               <div class="form-floating mb-3">
-                <input type="text" class="form-control" id="num_doc_prov" formControlName="num_doc" (input)="buscarDocumento()"
-                        placeholder="Número de Documento" inputmode="numeric"
-                        [attr.maxlength]="reglaDocActual().maxLength"
-                        [class.is-invalid]="esInvalido('num_doc')"
-                        (input)="soloNumerosDoc($event)" />
+                <input type="text" class="form-control" id="num_doc_prov" formControlName="num_doc"
+                  placeholder="Número de Documento" inputmode="numeric"
+                  [attr.maxlength]="reglaDocActual().maxLength"
+                  [class.is-invalid]="esInvalido('num_doc')"
+                  (input)="soloNumerosDoc($event); buscarDocumento()" />
                 <label for="num_doc_prov">N° Documento ({{ reglaDocActual().ayuda }}) *</label>
-               @if (esInvalido('num_doc')) {
-                  <div class="invalid-feedback">
-              @if (proveedorForm.get('num_doc')?.errors?.['required']) {
+                @if (esInvalido('num_doc')) {
+                <div class="invalid-feedback">
+                  @if (proveedorForm.get('num_doc')?.errors?.['required']) {
                   El número de documento es obligatorio.
-          } @else {
+                  } @else {
                   Formato inválido: {{ reglaDocActual().ayuda }}.
-      }
-    </div>
-  }
-</div>
-            
+                  }
+                </div>
+                }
+              </div>
+
               <div class="form-floating mb-3">
                 <input type="text" class="form-control" id="razon_social" formControlName="razon_social"
                   placeholder="Razón Social" [class.is-invalid]="esInvalido('razon_social')" />
@@ -211,7 +186,7 @@
                 @if (avisoDocumento()) {
                 <div class="form-text">{{ avisoDocumento() }}</div>
                 }
-<app-ventana-error [mensaje]="errorDocumento()" (cerrar)="errorDocumento.set('')" />
+                <app-ventana-error [mensaje]="errorDocumento()" (cerrar)="errorDocumento.set('')" />
                 @if (esInvalido('razon_social')) {
                 <div class="invalid-feedback">
                   @if (proveedorForm.get('razon_social')?.errors?.['required']) {
@@ -245,13 +220,13 @@
                   placeholder="Celular" maxlength="9" [class.is-invalid]="esInvalido('telefono')" />
                 <label>Celular (9 dígitos, empieza con 9) *</label>
                 <div class="invalid-feedback">
-                    @if (proveedorForm.value.telefono && !proveedorForm.value.telefono.startsWith('9')) {
-                              Debe empezar con 9.
+                  @if (proveedorForm.value.telefono && !proveedorForm.value.telefono.startsWith('9')) {
+                  Debe empezar con 9.
                   } @else {
-                              Debe tener 9 dígitos.
-                                }
-                  </div>
+                  Debe tener 9 dígitos.
+                  }
                 </div>
+              </div>
 
               <div class="form-floating mb-3">
                 <input type="tel" class="form-control" formControlName="telefono_fijo"
@@ -264,7 +239,7 @@
                   placeholder="Anexo" maxlength="6" />
                 <label>Anexo (opcional)</label>
               </div>
-              
+
               <div class="form-floating mb-3">
                 <input type="email" class="form-control" id="email_prov" formControlName="email"
                   placeholder="Correo Electrónico" [class.is-invalid]="esInvalido('email')" />
@@ -304,9 +279,7 @@
                 @if (guardando()) {
                 <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
                 }
-                <button type="submit" class="btn btn-primary px-4" [disabled]="proveedorForm.invalid">
-                Guardar Proveedor
-                </button>
+                <span>Guardar Proveedor</span>
               </button>
             </div>
 

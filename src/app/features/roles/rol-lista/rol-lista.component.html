@@ -102,24 +102,10 @@
         <div class="form-text">Cada módulo marcado da acceso completo a esa pantalla. Con Usuarios y Roles, este rol podrá crear usuarios y asignar módulos a los demás.</div>
       </div>
       <div class="d-flex justify-content-end gap-2">
-        <button class="btn btn-light" (click)="limpiar()">Limpiar</button>
-        <button class="btn btn-outline-secondary" (click)="cerrar()">Cancelar</button>
-        <button class="btn text-white" style="background:#f97316;" (click)="guardar()">Guardar</button>
+        <button type="button" class="btn btn-light" (click)="limpiar()">Limpiar</button>
+        <button type="button" class="btn btn-outline-secondary" (click)="cerrar()">Cancelar</button>
+        <button type="button" class="btn text-white" style="background:#f97316;" (click)="guardar()">Guardar</button>
       </div>
-    </div>
-  </div>
-}
-
-@if (mensaje()) {
-  <div class="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center"
-    style="background: rgba(0,0,0,.45); z-index: 2000;">
-    <div class="bg-white rounded-3 shadow p-4 text-center" style="width: 380px;">
-      <div class="fw-bold mb-2" [class.text-success]="mensaje().includes('creado') || mensaje().includes('actualizado')"
-        [class.text-danger]="!(mensaje().includes('creado') || mensaje().includes('actualizado'))">
-        {{ mensaje().includes('creado') || mensaje().includes('actualizado') ? 'Listo' : 'Atención' }}
-      </div>
-      <div class="mb-3">{{ mensaje() }}</div>
-      <button class="btn text-white px-4" style="background:#f97316;" (click)="mensaje.set('')">Aceptar</button>
     </div>
   </div>
 }

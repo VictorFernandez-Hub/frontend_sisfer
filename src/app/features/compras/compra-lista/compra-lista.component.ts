@@ -1,7 +1,8 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { BuscadorComponent } from '../../../shared/components/buscador/buscador.component';
 import { extraerMensajeError } from '../../../shared/utils/http-error.util';
 import { descargarExcel, hoyIso, imprimirPdf, rangoMes, rangoSemana } from '../../../shared/utils/exportar.util';
@@ -40,6 +41,7 @@ export class CompraListaComponent implements OnInit {
   private readonly productoService = inject(ProductoService);
   private readonly notificacion = inject(NotificationService);
   private readonly authService = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
 
   // El gerente solo consulta: no registra, confirma ni anula (igual que SecurityConfig del backend)
   readonly puedeGestionar = this.authService.tieneRol([
@@ -51,8 +53,6 @@ export class CompraListaComponent implements OnInit {
   productos = signal<Producto[]>([]);
   cargando = signal<boolean>(false);
   guardando = signal<boolean>(false);
-  errorMessage = signal<string>('');
-  formError = signal<string>('');
   termino = signal<string>('');
   filtroEstado = signal<'TODOS' | EstadoCompra>('TODOS');
   filtroProveedor = signal<string>('');   // vacío = todos los proveedores
@@ -131,29 +131,37 @@ export class CompraListaComponent implements OnInit {
 
   ngOnInit(): void {
     this.cargarCompras();
-    this.proveedorService.obtenerProveedoresActivos().subscribe({
-      next: (lista) => this.proveedores.set(lista),
-      error: () => this.proveedores.set([])
-    });
-    this.productoService.obtenerProductosActivos().subscribe({
-      next: (lista) => this.productos.set(lista),
-      error: () => this.productos.set([])
-    });
+    this.proveedorService
+      .obtenerProveedoresActivos()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (lista) => this.proveedores.set(lista),
+        error: () => this.proveedores.set([])
+      });
+    this.productoService
+      .obtenerProductosActivos()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (lista) => this.productos.set(lista),
+        error: () => this.productos.set([])
+      });
   }
 
   cargarCompras(): void {
     this.cargando.set(true);
-    this.errorMessage.set('');
-    this.compraService.listar().subscribe({
-      next: (data) => {
-        this.compras.set(data);
-        this.cargando.set(false);
-      },
-      error: (err: HttpErrorResponse) => {
-        this.errorMessage.set(extraerMensajeError(err, 'No se pudo cargar las compras.'));
-        this.cargando.set(false);
-      }
-    });
+    this.compraService
+      .listar()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (data) => {
+          this.compras.set(data);
+          this.cargando.set(false);
+        },
+        error: (err: HttpErrorResponse) => {
+          this.notificacion.mostrar(extraerMensajeError(err, 'No se pudo cargar las compras.'), 'error');
+          this.cargando.set(false);
+        }
+      });
   }
 
   filtrarCompras(termino: string): void {
@@ -447,7 +455,6 @@ export class CompraListaComponent implements OnInit {
     this.numDoc = '';
     this.observacion = '';
     this.lineas = [this.crearLineaVacia()];
-    this.formError.set('');
     this.mostrandoForm.set(true);
   }
 
@@ -505,32 +512,32 @@ export class CompraListaComponent implements OnInit {
   }
 
   guardarBorrador(): void {
-    this.formError.set('');
+    if (this.guardando()) return;
 
     if (!this.idProveedor) {
-      this.formError.set('Seleccione un proveedor de la lista.');
+      this.notificacion.mostrar('Seleccione un proveedor de la lista.', 'error');
       return;
     }
     if (!this.fecCompra) {
-      this.formError.set('Indique la fecha de la compra.');
+      this.notificacion.mostrar('Indique la fecha de la compra.', 'error');
       return;
     }
     if (this.lineas.length === 0) {
-      this.formError.set('Agregue al menos un producto.');
+      this.notificacion.mostrar('Agregue al menos un producto.', 'error');
       return;
     }
     const ids = new Set<number>();
     for (const l of this.lineas) {
       if (!l.idProducto) {
-        this.formError.set('Seleccione el producto en todas las líneas.');
+        this.notificacion.mostrar('Seleccione el producto en todas las líneas.', 'error');
         return;
       }
       if (!(Number(l.cantidad) > 0)) {
-        this.formError.set('La cantidad debe ser mayor a 0.');
+        this.notificacion.mostrar('La cantidad debe ser mayor a 0.', 'error');
         return;
       }
       if (Number(l.costoUnit) < 0 || l.costoUnit === null) {
-        this.formError.set('El costo no puede ser negativo.');
+        this.notificacion.mostrar('El costo no puede ser negativo.', 'error');
         return;
       }
       if (ids.has(Number(l.idProducto))) {
@@ -560,30 +567,39 @@ export class CompraListaComponent implements OnInit {
     };
 
     this.guardando.set(true);
-    this.compraService.registrar(datos).subscribe({
-      next: (creada) => {
-        this.guardando.set(false);
-        this.mostrandoForm.set(false);
-        this.notificacion.mostrar(`Compra ${creada.numero} guardada en borrador. Falta confirmarla para que entre al stock.`, 'success');
-        this.cargarCompras();
-        this.detalle.set(creada);
-      },
-      error: (err: HttpErrorResponse) => {
-        this.guardando.set(false);
-        this.formError.set(extraerMensajeError(err, 'No se pudo guardar la compra.'));
-      }
-    });
+    this.compraService
+      .registrar(datos)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (creada) => {
+          this.guardando.set(false);
+          this.mostrandoForm.set(false);
+          this.notificacion.mostrar(
+            `Compra ${creada.numero} guardada en borrador. Falta confirmarla para que entre al stock.`,
+            'success'
+          );
+          this.cargarCompras();
+          this.detalle.set(creada);
+        },
+        error: (err: HttpErrorResponse) => {
+          this.guardando.set(false);
+          this.notificacion.mostrar(extraerMensajeError(err, 'No se pudo guardar la compra.'), 'error');
+        }
+      });
   }
 
   // ---------------------------------------------------------- detalle / confirmar / anular
 
   verDetalle(c: CompraResumen): void {
     this.mostrandoForm.set(false);
-    this.compraService.obtener(c.idCompra).subscribe({
-      next: (d) => this.detalle.set(d),
-      error: (err: HttpErrorResponse) =>
-        this.notificacion.mostrar(extraerMensajeError(err, 'No se pudo abrir la compra.'), 'error')
-    });
+    this.compraService
+      .obtener(c.idCompra)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (d) => this.detalle.set(d),
+        error: (err: HttpErrorResponse) =>
+          this.notificacion.mostrar(extraerMensajeError(err, 'No se pudo abrir la compra.'), 'error')
+      });
   }
 
   cerrarDetalle(): void {
@@ -591,43 +607,51 @@ export class CompraListaComponent implements OnInit {
   }
 
   confirmar(idCompra: number, numero: string): void {
+    if (this.guardando()) return;
     const ok = window.confirm(
       `¿Confirmar la compra ${numero}?\n\nLa mercadería entrará al stock y se registrará en el Kardex. Esto no se puede deshacer.`
     );
     if (!ok) return;
 
     this.guardando.set(true);
-    this.compraService.confirmar(idCompra).subscribe({
-      next: (d) => {
-        this.guardando.set(false);
-        this.detalle.set(d);
-        this.notificacion.mostrar(`Compra ${d.numero} confirmada. El stock y el Kardex ya se actualizaron.`, 'success');
-        this.cargarCompras();
-      },
-      error: (err: HttpErrorResponse) => {
-        this.guardando.set(false);
-        this.notificacion.mostrar(extraerMensajeError(err, 'No se pudo confirmar la compra.'), 'error');
-      }
-    });
+    this.compraService
+      .confirmar(idCompra)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (d) => {
+          this.guardando.set(false);
+          this.detalle.set(d);
+          this.notificacion.mostrar(`Compra ${d.numero} confirmada. El stock y el Kardex ya se actualizaron.`, 'success');
+          this.cargarCompras();
+        },
+        error: (err: HttpErrorResponse) => {
+          this.guardando.set(false);
+          this.notificacion.mostrar(extraerMensajeError(err, 'No se pudo confirmar la compra.'), 'error');
+        }
+      });
   }
 
   anular(idCompra: number, numero: string): void {
+    if (this.guardando()) return;
     const ok = window.confirm(`¿Anular la compra ${numero}? Solo se anulan compras en borrador.`);
     if (!ok) return;
 
     this.guardando.set(true);
-    this.compraService.anular(idCompra).subscribe({
-      next: (d) => {
-        this.guardando.set(false);
-        this.detalle.set(d);
-        this.notificacion.mostrar(`Compra ${d.numero} anulada.`, 'delete');
-        this.cargarCompras();
-      },
-      error: (err: HttpErrorResponse) => {
-        this.guardando.set(false);
-        this.notificacion.mostrar(extraerMensajeError(err, 'No se pudo anular la compra.'), 'error');
-      }
-    });
+    this.compraService
+      .anular(idCompra)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (d) => {
+          this.guardando.set(false);
+          this.detalle.set(d);
+          this.notificacion.mostrar(`Compra ${d.numero} anulada.`, 'delete');
+          this.cargarCompras();
+        },
+        error: (err: HttpErrorResponse) => {
+          this.guardando.set(false);
+          this.notificacion.mostrar(extraerMensajeError(err, 'No se pudo anular la compra.'), 'error');
+        }
+      });
   }
 
   claseEstado(estado: string): string {

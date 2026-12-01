@@ -58,30 +58,30 @@
     </div>
   </header>
 
-  <!-- El lugar del mensaje está reservado: un error de fechas no mueve las tarjetas -->
-  <div class="aviso-fechas small text-danger" aria-live="polite">{{ errorFechas() }}</div>
-
   <!-- ===================== RESUMEN DEL PERIODO: las tarjetas entran una tras otra ===================== -->
   <div class="row g-3 mb-3 tarjetas">
     <div class="col-12 col-md-4">
       <div class="card tarjeta-resumen h-100 shadow-sm border-0">
         <div class="card-body py-2">
           <div class="small text-secondary text-uppercase"><i class="bi bi-cash-stack me-1" aria-hidden="true"></i>Total vendido</div>
-          <div class="fs-3 fw-bold text-dark text-truncate">S/ {{ (resumen()?.totalVendido ?? 0) | number:'1.2-2' }}</div>        </div>
+          <div class="fs-3 fw-bold text-dark text-truncate">S/ {{ (resumen()?.totalVendido ?? 0) | number:'1.2-2' }}</div>
+        </div>
       </div>
     </div>
     <div class="col-6 col-md-4">
       <div class="card tarjeta-resumen h-100 shadow-sm border-0">
         <div class="card-body py-2">
           <div class="small text-secondary text-uppercase"><i class="bi bi-check-circle me-1" aria-hidden="true"></i>Ventas confirmadas</div>
-          <div class="fs-3 fw-bold text-success">{{ resumen()?.numVentas ?? 0 }}</div>        </div>
+          <div class="fs-3 fw-bold text-success">{{ resumen()?.numVentas ?? 0 }}</div>
+        </div>
       </div>
     </div>
     <div class="col-6 col-md-4">
       <div class="card tarjeta-resumen h-100 shadow-sm border-0">
         <div class="card-body py-2">
           <div class="small text-secondary text-uppercase"><i class="bi bi-x-circle me-1" aria-hidden="true"></i>Ventas anuladas</div>
-          <div class="fs-3 fw-bold text-danger">{{ resumen()?.numAnuladas ?? 0 }}</div>        </div>
+          <div class="fs-3 fw-bold text-danger">{{ resumen()?.numAnuladas ?? 0 }}</div>
+        </div>
       </div>
     </div>
   </div>
@@ -126,7 +126,8 @@
               {{ f.texto }} <span class="badge rounded-pill contador">{{ cuantas(f.id) }}</span>
             </button>
             }
-          </div>        </div>
+          </div>
+        </div>
         @if (ventasFiltradas().length === 0) {
         <div class="vacio">
           <i class="bi bi-receipt fs-1 d-block mb-2" aria-hidden="true"></i>

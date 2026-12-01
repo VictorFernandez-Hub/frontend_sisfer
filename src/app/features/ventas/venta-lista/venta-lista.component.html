@@ -15,15 +15,16 @@
     <h2>Ventas</h2>
     <nav class="ventas-pestanas" role="tablist" aria-label="Secciones de ventas">
       <button type="button" role="tab" [class.activa]="pestana() === 'ventas'" [attr.aria-selected]="pestana() === 'ventas'"
-        [disabled]="ventasBloqueadas()" [title]="ventasBloqueadas() ? 'Abra su caja para empezar a vender' : ''"
+        [attr.aria-disabled]="ventasBloqueadas()" [disabled]="ventasBloqueadas()"
+        [title]="ventasBloqueadas() ? 'Abra su caja para empezar a vender' : ''"
         (click)="elegirPestana('ventas')">
         @if (ventasBloqueadas()) { <i class="bi bi-lock-fill me-1" aria-hidden="true"></i> }
-        Ventas
+        <span>Ventas</span>
       </button>
       @if (puedeRegistrar) {
       <button type="button" role="tab" [class.activa]="pestana() === 'caja'" [attr.aria-selected]="pestana() === 'caja'"
         (click)="elegirPestana('caja')">
-        Mi caja
+        <span>Mi caja</span>
         @if (caja()) { <span class="punto-abierta" title="Caja abierta"></span> }
       </button>
       }
@@ -208,13 +209,6 @@
               Cargando ventas...
             </td>
           </tr>
-          } @else if (errorCarga()) {
-          <tr>
-            <td colspan="9" class="text-center py-5 text-danger text-wrap">
-              <i class="bi bi-exclamation-triangle fs-1 d-block mb-2" aria-hidden="true"></i>
-              {{ errorCarga() }}
-            </td>
-          </tr>
           } @else {
           @for (v of ventasFiltradas(); track v.idVenta) {
           <tr class="border-bottom">
@@ -234,6 +228,7 @@
                 <!-- Sin comprobante el botón no se ve, pero conserva su lugar para alinear las filas -->
                 <button type="button" class="btn btn-sm btn-light border" [class.invisible]="!tienePdf(v)"
                   [disabled]="descargandoId() === v.idVenta || !tienePdf(v)"
+                  [attr.tabindex]="tienePdf(v) ? 0 : -1"
                   [attr.aria-label]="'Descargar PDF de la venta ' + v.numero" title="Descargar PDF"
                   (click)="descargarDesdeFila(v)">
                   <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>

@@ -185,13 +185,6 @@
         </div>
       </div>
 
-      @if (formError()) {
-      <div class="alert alert-danger d-flex align-items-center gap-2 py-2 mt-3 mb-0" role="alert">
-        <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-        <span>{{ formError() }}</span>
-      </div>
-      }
-
       <div class="d-flex justify-content-end gap-2 mt-3">
         <button type="button" class="btn btn-light" (click)="cancelarForm()" [disabled]="guardando()">Cancelar</button>
         <button type="button" class="btn btn-primary" (click)="guardarBorrador()" [disabled]="guardando()">
@@ -353,13 +346,6 @@
     confirmadas: <strong>{{ resumenFiltrado().confirmadas }}</strong> ·
     total confirmado: <strong>S/ {{ resumenFiltrado().totalConfirmado | number:'1.2-2' }}</strong>
   </p>
-
-  @if (errorMessage()) {
-  <div class="alert alert-danger d-flex align-items-center gap-2 py-2" role="alert">
-    <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-    <span>{{ errorMessage() }}</span>
-  </div>
-  }
 
   <div class="card shadow-sm border-0 overflow-hidden rounded-3">
     <div class="table-responsive">

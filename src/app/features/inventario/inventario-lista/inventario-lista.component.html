@@ -1,4 +1,15 @@
 <div class="container-fluid px-4 mt-4 d-flex gap-2">
+  <button type="button" class="btn d-flex align-items-center gap-2 shadow-sm"
+    [ngClass]="filtroNivel() === 'STOCK_MINIMO' ? 'btn-warning' : 'btn-light'"
+    (click)="elegirFiltro('STOCK_MINIMO')"
+    [attr.aria-pressed]="filtroNivel() === 'STOCK_MINIMO'">
+    <i class="bi bi-exclamation-diamond" aria-hidden="true"></i>
+    <span>{{ filtroNivel() === 'STOCK_MINIMO' ? 'Ver todos' : 'Stock bajo' }}</span>
+    @if (resumen().minimo > 0) {
+    <span class="badge bg-danger rounded-pill">{{ resumen().minimo }}</span>
+    }
+  </button>
+
   <button type="button" class="btn btn-light ms-auto d-flex align-items-center gap-2 shadow-sm"
     (click)="cargarInventario()" [disabled]="cargando()">
     <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
@@ -114,13 +125,6 @@
     <button type="button" class="btn btn-sm btn-light" (click)="limpiarFiltros()">Quitar filtros</button>
     }
   </div>
-
-  @if (errorMessage()) {
-  <div class="alert alert-danger d-flex align-items-center gap-2 py-2" role="alert">
-    <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-    <span>{{ errorMessage() }}</span>
-  </div>
-  }
 
   <div class="card shadow-sm border-0 overflow-hidden rounded-3">
     <div class="table-responsive">
@@ -247,9 +251,6 @@
       }
       <label class="form-label small fw-semibold" for="ajObs">Por qué *</label>
       <textarea id="ajObs" rows="2" maxlength="300" class="form-control" [(ngModel)]="observacionAjuste"></textarea>
-      @if (errorAjuste) {
-      <div class="alert alert-danger py-2 small mt-3 mb-0">{{ errorAjuste }}</div>
-      }
     </div>
     <div class="card-footer bg-white d-flex justify-content-end gap-2">
       <button type="button" class="btn btn-light" [disabled]="guardando()" (click)="cerrarAjuste()">Cancelar</button>

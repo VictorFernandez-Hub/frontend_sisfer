@@ -66,13 +66,6 @@
   </div>
   }
 
-  @if (errorMessage()) {
-  <div class="alert alert-danger d-flex align-items-center gap-2 py-2" role="alert">
-    <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-    <span>{{ errorMessage() }}</span>
-  </div>
-  }
-
   <div class="card shadow-sm border-0 overflow-hidden rounded-3">
     <div class="table-responsive">
       <table id="tablaProducto" class="table table-hover table-sm text-nowrap align-middle mb-0">
@@ -215,10 +208,6 @@
       </div>
 
       <div class="modal-body p-4">
-        @if (errorFormulario()) {
-        <div class="alert alert-danger py-2">{{ errorFormulario() }}</div>
-        }
-
         <form [formGroup]="productoForm" (ngSubmit)="guardarProducto()" autocomplete="off">
           <h6 class="text-secondary mb-3">1. Qué producto es</h6>
           <div class="row g-3">
@@ -401,18 +390,6 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
       </div>
       <div class="modal-body">
-        @if (avisoCatalogo) {
-        <div class="alert alert-success py-2 small d-flex align-items-center gap-2" role="status">
-          <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
-          <span>{{ avisoCatalogo }}</span>
-        </div>
-        }
-        @if (errorAlta) {
-        <div class="alert alert-danger py-2 small d-flex align-items-center gap-2" role="alert">
-          <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-          <span>{{ errorAlta }}</span>
-        </div>
-        }
         <div class="row g-3">
           <div class="col-lg-4">
             <section class="catalogo-card">

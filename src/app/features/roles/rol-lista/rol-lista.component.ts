@@ -1,27 +1,35 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, DestroyRef, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RolService } from '../../usuarios/servicios/rol.service';
 import { BuscadorComponent } from '../../../shared/components/buscador/buscador.component';
+import { NotificationService, TipoNotificacion } from '../../../core/services/notification.service';
+import { extraerMensajeError } from '../../../shared/utils/http-error.util';
 
 @Component({
   selector: 'app-rol-lista',
   standalone: true,
   imports: [CommonModule, FormsModule, BuscadorComponent],
   templateUrl: './rol-lista.component.html',
-  styleUrls: ['./rol-lista.component.css'] 
+  styleUrls: ['./rol-lista.component.css']
 })
-
 export class RolListaComponent implements OnInit {
   private rolService = inject(RolService);
-  
+  private destroyRef = inject(DestroyRef);
+  notificationService = inject(NotificationService);
+
   roles = signal<any[]>([]);
-  rolesOriginales: any[] = []; // <--- Copia de respaldo para el funcionamiento del buscador
+  private rolesOriginales: any[] = [];
+  private ultimoFiltro = '';
+  cargando = signal<boolean>(false);
+  guardando = signal<boolean>(false);
 
   codigo = '';
   nombre = '';
   descripcion = '';
-  
+
   // Módulos que se pueden asignar a un rol (mismos que RolController.MODULOS_ASIGNABLES del backend).
   readonly MODULOS = [
     { codigo: 'CLIENTES', nombre: 'Clientes' },
@@ -37,16 +45,7 @@ export class RolListaComponent implements OnInit {
     { codigo: 'BITACORA', nombre: 'Bitácora' }
   ];
 
-  todosMarcados(): boolean {
-    return this.MODULOS.every(m => this.modulos[m.codigo]);
-  }
-
-  marcarTodos(marcar: boolean): void {
-    this.modulos = Object.fromEntries(this.MODULOS.map(m => [m.codigo, marcar]));
-  }
-  
   modulos: Record<string, boolean> = this.modulosVacios();
-  mensaje = signal('');
   mostrarForm = signal(false);
   editando = signal<any>(null);
 
@@ -54,11 +53,35 @@ export class RolListaComponent implements OnInit {
     this.cargar();
   }
 
+  private notificar(mensaje: string, tipo: TipoNotificacion = 'success', duracionMs = 3500): void {
+    this.notificationService.mostrar(mensaje, tipo, duracionMs);
+  }
+
+  todosMarcados(): boolean {
+    return this.MODULOS.every(m => this.modulos[m.codigo]);
+  }
+
+  marcarTodos(marcar: boolean): void {
+    this.modulos = Object.fromEntries(this.MODULOS.map(m => [m.codigo, marcar]));
+  }
+
   cargar(): void {
-    this.rolService.listar().subscribe(data => {
-      this.rolesOriginales = data; // <--- Guardamos la data original completa
-      this.roles.set(data);        // <--- Seteamos la signal para la tabla
-    });
+    this.cargando.set(true);
+    this.rolService
+      .listar()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (data) => {
+          this.rolesOriginales = data;
+          this.filtrarRoles(this.ultimoFiltro);
+          this.cargando.set(false);
+        },
+        error: (err: HttpErrorResponse) => {
+          console.error('Error al cargar roles:', err);
+          this.notificar(extraerMensajeError(err, 'No se pudieron cargar los roles.'), 'error');
+          this.cargando.set(false);
+        }
+      });
   }
 
   cargarParaEditar(r: any): void {
@@ -73,45 +96,71 @@ export class RolListaComponent implements OnInit {
   }
 
   eliminarRol(r: any): void {
+    if (!r?.idRol) return;
     if (!confirm('¿Eliminar el rol ' + r.codigo + '?')) return;
-    this.rolService.eliminar(r.idRol).subscribe(() => this.cargar());
+
+    this.rolService
+      .eliminar(r.idRol)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.rolesOriginales = this.rolesOriginales.filter(item => item.idRol !== r.idRol);
+          this.filtrarRoles(this.ultimoFiltro);
+          this.notificar('Rol eliminado exitosamente.', 'delete');
+        },
+        error: (err: HttpErrorResponse) => {
+          console.error('Error al eliminar rol:', err);
+          this.notificar(extraerMensajeError(err, 'No se pudo eliminar el rol.'), 'error');
+        }
+      });
   }
 
   guardar(): void {
-    const elegidos = Object.entries(this.modulos)
-      .filter(([, v]) => v).map(([k]) => k);
+    if (this.guardando()) return;
 
-    if (!this.codigo || !this.nombre) {
-      this.mensaje.set('Ingrese código y nombre.');
+    const codigoLimpio = this.codigo.trim().toUpperCase();
+    const nombreLimpio = this.nombre.trim();
+
+    if (!codigoLimpio || !nombreLimpio) {
+      this.notificar('Ingrese código y nombre.', 'error');
       return;
     }
 
+    const elegidos = Object.entries(this.modulos)
+      .filter(([, v]) => v)
+      .map(([k]) => k);
+
     const datos = {
-      codigo: this.codigo,
-      nombre: this.nombre,
-      descripcion: this.descripcion,
+      codigo: codigoLimpio,
+      nombre: nombreLimpio,
+      descripcion: this.descripcion.trim(),
       modulos: elegidos
     };
 
-    const peticion = this.editando()
-      ? this.rolService.actualizar(this.editando().idRol, datos)
+    const rolActual = this.editando();
+    const peticion = rolActual
+      ? this.rolService.actualizar(rolActual.idRol, datos)
       : this.rolService.crear(datos);
 
-    peticion.subscribe({
-      next: () => {
-        this.mensaje.set(this.editando() ? 'Rol actualizado.' : 'Rol creado.');
-        this.editando.set(null);
-        this.limpiar();
-        this.mostrarForm.set(false);
-        this.cargar();
-      },
-      error: (err) => {
-        const texto = typeof err.error === 'string'
-          ? err.error
-          : (err.error?.message || 'No se pudo guardar el rol.');
-        this.mensaje.set(texto);
-      }
-    });
+    this.guardando.set(true);
+
+    peticion
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.guardando.set(false);
+          this.editando.set(null);
+          this.limpiar();
+          this.mostrarForm.set(false);
+          this.cargar();
+          this.notificar(rolActual ? 'Rol actualizado.' : 'Rol creado.', 'success');
+        },
+        error: (err: HttpErrorResponse) => {
+          console.error('Error al guardar rol:', err);
+          this.guardando.set(false);
+          this.notificar(extraerMensajeError(err, 'No se pudo guardar el rol.'), 'error');
+        }
+      });
   }
 
   nuevo(): void {
@@ -137,9 +186,9 @@ export class RolListaComponent implements OnInit {
   }
 
   filtrarRoles(termino: string): void {
-    const filtro = termino.trim().toLowerCase();
+    this.ultimoFiltro = termino.trim().toLowerCase();
 
-    if (!filtro) {
+    if (!this.ultimoFiltro) {
       this.roles.set(this.rolesOriginales);
       return;
     }
@@ -149,9 +198,11 @@ export class RolListaComponent implements OnInit {
       const nombre = rol.nombre?.toLowerCase() || '';
       const descripcion = rol.descripcion?.toLowerCase() || '';
 
-      return codigo.includes(filtro)
-        || nombre.includes(filtro)
-        || descripcion.includes(filtro);
+      return (
+        codigo.includes(this.ultimoFiltro) ||
+        nombre.includes(this.ultimoFiltro) ||
+        descripcion.includes(this.ultimoFiltro)
+      );
     });
 
     this.roles.set(resultados);
