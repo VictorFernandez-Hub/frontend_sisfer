@@ -1,7 +1,19 @@
-import { AfterViewInit, Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import {
+  AfterViewInit,
+  Component,
+  DestroyRef,
+  ElementRef,
+  OnDestroy,
+  OnInit,
+  ViewChild,
+  computed,
+  inject,
+  signal
+} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { BuscadorComponent } from '../../../shared/components/buscador/buscador.component';
 import { extraerMensajeError } from '../../../shared/utils/http-error.util';
 import { enmascararNombre } from '../../../shared/utils/privacidad.util';
@@ -40,6 +52,7 @@ export class VentaListaComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly authService = inject(AuthService);
   private readonly notificacion = inject(NotificationService);
   private readonly cajaService = inject(CajaService);
+  private readonly destroyRef = inject(DestroyRef);
 
   // Mismos roles que SecurityConfig: el gerente solo consulta y el precio lo cambia el administrador del negocio
   readonly puedeConsultar = this.authService.tieneRol(ROLES_CONSULTAR);
@@ -65,7 +78,6 @@ export class VentaListaComponent implements OnInit, AfterViewInit, OnDestroy {
   tiposComp = signal<OpcionVenta[]>([]);
   cargando = signal<boolean>(false);
   cargaInicial = signal<boolean>(true);
-  errorCarga = signal<string>('');
   errorFechas = signal<string>('');
   termino = signal<string>('');
   filtroEstado = signal<FiltroEstado>('TODOS');
@@ -135,17 +147,24 @@ export class VentaListaComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!this.puedeConsultar) return;
 
     this.cargarVentas();
-    this.ventaService.tiposComprobante().subscribe({
-      next: (lista) => this.tiposComp.set(lista),
-      error: () => this.tiposComp.set([])
-    });
+    this.ventaService
+      .tiposComprobante()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (lista) => this.tiposComp.set(lista),
+        error: () => this.tiposComp.set([])
+      });
+
     if (!this.puedeRegistrar) return;
 
     this.revisarCaja();
-    this.ventaService.metodos().subscribe({
-      next: (lista) => this.metodos.set(lista),
-      error: () => this.metodos.set([])
-    });
+    this.ventaService
+      .metodos()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (lista) => this.metodos.set(lista),
+        error: () => this.metodos.set([])
+      });
     this.cargarClientes();
     this.cargarProductos();
   }
@@ -181,24 +200,21 @@ export class VentaListaComponent implements OnInit, AfterViewInit, OnDestroy {
       return;
     }
     this.cargando.set(true);
-    this.ventaService.listar(this.desde, this.hasta).subscribe({
-      next: (data) => {
-        this.ventas.set(data);
-        this.errorCarga.set('');
-        this.cargando.set(false);
-        this.cargaInicial.set(false);
-      },
-      error: (err: HttpErrorResponse) => {
-        const mensaje = this.mensajeDeCarga(err);
-        if (this.ventas().length > 0) {
-          this.notificacion.mostrar(mensaje, 'error');
-        } else {
-          this.errorCarga.set(mensaje);
+    this.ventaService
+      .listar(this.desde, this.hasta)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (data) => {
+          this.ventas.set(data);
+          this.cargando.set(false);
+          this.cargaInicial.set(false);
+        },
+        error: (err: HttpErrorResponse) => {
+          this.notificacion.mostrar(this.mensajeDeCarga(err), 'error');
+          this.cargando.set(false);
+          this.cargaInicial.set(false);
         }
-        this.cargando.set(false);
-        this.cargaInicial.set(false);
-      }
-    });
+      });
   }
 
   // Este rol sí puede consultar: un 403 aquí significa que la sesión ya no existe en el servidor
@@ -209,10 +225,13 @@ export class VentaListaComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private cargarClientes(): void {
-    this.clienteService.obtenerClientesActivos().subscribe({
-      next: (lista) => this.clientes.set(lista),
-      error: () => this.clientes.set([])
-    });
+    this.clienteService
+      .obtenerClientesActivos()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (lista) => this.clientes.set(lista),
+        error: () => this.clientes.set([])
+      });
   }
 
   recargarClientesVenta(): void {
@@ -221,23 +240,29 @@ export class VentaListaComponent implements OnInit, AfterViewInit, OnDestroy {
 
   // El stock cambia con cada venta: se vuelve a pedir para mostrarlo al día
   private cargarProductos(): void {
-    this.productoService.obtenerProductosActivos().subscribe({
-      next: (lista) => this.productos.set(lista),
-      error: () => this.productos.set([])
-    });
+    this.productoService
+      .obtenerProductosActivos()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (lista) => this.productos.set(lista),
+        error: () => this.productos.set([])
+      });
   }
 
   // El vendedor no trabaja sin caja: si no la abrió, se queda en "Mi caja" con la apertura.
   // El administrador puede revisar ventas sin abrir caja; solo se le avisa que no podrá cobrar.
   private revisarCaja(): void {
-    this.cajaService.actual().subscribe({
-      next: (r) => {
-        this.cajaConsultada.set(true);
-        if (r.abierta && this.pestana() === 'caja') this.pestana.set('ventas');
-        if (!r.abierta && this.ventasBloqueadas()) this.pestana.set('caja');
-      },
-      error: () => this.cajaConsultada.set(true)
-    });
+    this.cajaService
+      .actual()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.cajaConsultada.set(true);
+          if (r.abierta && this.pestana() === 'caja') this.pestana.set('ventas');
+          if (!r.abierta && this.ventasBloqueadas()) this.pestana.set('caja');
+        },
+        error: () => this.cajaConsultada.set(true)
+      });
   }
 
   elegirPestana(p: 'ventas' | 'caja' | 'cajas'): void {
@@ -294,15 +319,19 @@ export class VentaListaComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   verDetalle(v: VentaResumen): void {
-    this.ventaService.obtener(v.idVenta).subscribe({
-      next: (d) => {
-        this.ventaActual.set(d);
-        this.vista.set('detalle');
-        this.ventana?.show();
-      },
-      error: (err: HttpErrorResponse) =>
-        this.notificacion.mostrar(extraerMensajeError(err, 'No se pudo abrir la venta.'), 'error')
-    });
+    if (!v?.idVenta) return;
+    this.ventaService
+      .obtener(v.idVenta)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (d) => {
+          this.ventaActual.set(d);
+          this.vista.set('detalle');
+          this.ventana?.show();
+        },
+        error: (err: HttpErrorResponse) =>
+          this.notificacion.mostrar(extraerMensajeError(err, 'No se pudo abrir la venta.'), 'error')
+      });
   }
 
   editarBorrador(d: VentaDetalle): void {
@@ -357,18 +386,22 @@ export class VentaListaComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   descargarDesdeFila(v: VentaResumen): void {
+    if (!v?.idVenta) return;
     this.bajarPdf(v.idVenta, v.comprobante, v.numero);
   }
 
   private bajarPdf(id: number, comprobante: string | null | undefined, numero: string): void {
     this.descargandoId.set(id);
-    this.ventaService.guardarPdf(id, comprobante, numero).subscribe({
-      next: () => this.descargandoId.set(null),
-      error: (err: HttpErrorResponse) => {
-        this.descargandoId.set(null);
-        this.notificacion.mostrar(extraerMensajeError(err, 'No se pudo descargar el comprobante.'), 'error');
-      }
-    });
+    this.ventaService
+      .guardarPdf(id, comprobante, numero)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => this.descargandoId.set(null),
+        error: (err: HttpErrorResponse) => {
+          this.descargandoId.set(null);
+          this.notificacion.mostrar(extraerMensajeError(err, 'No se pudo descargar el comprobante.'), 'error');
+        }
+      });
   }
 
   private hoy(): string {

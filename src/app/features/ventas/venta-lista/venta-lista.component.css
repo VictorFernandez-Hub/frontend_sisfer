@@ -48,13 +48,6 @@
 .col-lg-3:nth-child(3) .tarjeta-resumen .card-body { border-top-color: #b58100; }
 .col-lg-3:nth-child(4) .tarjeta-resumen .card-body { border-top-color: #c2410c; }
 
-#tablaVentas thead th {
-  background: #1f1f1f;
-  color: #fff;
-  font-weight: 600;
-  border: 0;
-}
-
 #tablaVentas tbody tr {
   transition: background 0.15s ease;
 }
@@ -103,14 +96,13 @@
 }
 
 .tabla-contenedor {
-  min-height: 18rem;
   background: #fff;
 }
 
 /* 65.5rem de columnas fijas más 13rem para el cliente, que toma el ancho que sobre */
 #tablaVentas {
   table-layout: fixed;
-  min-width: 78.5rem;
+  min-width: 0;
 }
 
 .col-numero { width: 6.5rem; }
@@ -141,6 +133,7 @@
   background-color: #f97316;
   border-color: #f97316;
 }
+
 /* Pestañas: Ventas, Mi caja e Historial de cajas */
 .ventas-pestanas {
   display: flex;

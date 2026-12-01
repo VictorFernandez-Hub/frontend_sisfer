@@ -1,7 +1,8 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forkJoin } from 'rxjs';
 import { AuthService } from '../../../core/services/auth.service';
 import { NotificationService } from '../../../core/services/notification.service';
@@ -32,6 +33,7 @@ export class ReportePanelComponent implements OnInit {
   private readonly reporteService = inject(ReporteService);
   private readonly authService = inject(AuthService);
   private readonly notificacion = inject(NotificationService);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly puedeConsultar = this.authService.tieneRol(ROLES_REPORTES);
 
@@ -100,6 +102,14 @@ export class ReportePanelComponent implements OnInit {
     this.cargar();
   }
 
+  private mensajeAmigable(err: HttpErrorResponse, respaldo: string): string {
+    const msg = extraerMensajeError(err, respaldo);
+    if (/not found|\/api\/|202\d-\d{2}-\d{2}t/i.test(msg)) {
+      return respaldo;
+    }
+    return msg;
+  }
+
   // Los datos anteriores se mantienen mientras carga: la pantalla no se vacía ni salta
   cargar(): void {
     if (!this.fechasValidas()) return;
@@ -112,33 +122,39 @@ export class ReportePanelComponent implements OnInit {
       vendidos: this.reporteService.topProductos(this.desde, this.hasta, 10),
       vendedores: this.reporteService.porVendedor(this.desde, this.hasta),
       alertas: this.reporteService.alertasStock()
-    }).subscribe({
-      next: (d) => {
-        this.resumen.set(d.resumen);
-        this.ventas.set(d.ventas);
-        this.metodos.set(d.metodos);
-        this.vendidos.set(d.vendidos);
-        this.vendedores.set(d.vendedores);
-        this.alertas.set(d.alertas);
-        this.cargando.set(false);
-        this.cargaInicial.set(false);
-      },
-      error: (err: HttpErrorResponse) => {
-        this.notificacion.mostrar(extraerMensajeError(err, 'No se pudo cargar el reporte de ventas.'), 'error');
-        this.cargando.set(false);
-        this.cargaInicial.set(false);
-      }
-    });
+    })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (d) => {
+          this.resumen.set(d.resumen);
+          this.ventas.set(d.ventas);
+          this.metodos.set(d.metodos);
+          this.vendidos.set(d.vendidos);
+          this.vendedores.set(d.vendedores);
+          this.alertas.set(d.alertas);
+          this.cargando.set(false);
+          this.cargaInicial.set(false);
+        },
+        error: (err: HttpErrorResponse) => {
+          this.notificacion.mostrar(this.mensajeAmigable(err, 'No se pudo cargar el reporte de ventas.'), 'error');
+          this.cargando.set(false);
+          this.cargaInicial.set(false);
+        }
+      });
   }
 
   private fechasValidas(): boolean {
     this.errorFechas.set('');
     if (!this.desde || !this.hasta) {
-      this.errorFechas.set('Elija las dos fechas.');
+      const msg = 'Elija las dos fechas.';
+      this.errorFechas.set(msg);
+      this.notificacion.mostrar(msg, 'error');
       return false;
     }
     if (this.desde > this.hasta) {
-      this.errorFechas.set('"Desde" no puede ser posterior a "Hasta".');
+      const msg = '"Desde" no puede ser posterior a "Hasta".';
+      this.errorFechas.set(msg);
+      this.notificacion.mostrar(msg, 'error');
       return false;
     }
     return true;
@@ -207,30 +223,33 @@ export class ReportePanelComponent implements OnInit {
     const nombre = `Reporte-ventas-${this.desde}_${this.hasta}.pdf`;
     const ventana = window.open('', '_blank');
     this.descargando.set(true);
-    this.reporteService.pdf(this.desde, this.hasta).subscribe({
-      next: (pdf) => {
-        this.descargando.set(false);
-        const url = URL.createObjectURL(pdf);
-        if (ventana) {
-          ventana.location.href = url;
-        } else {
-          // Si el navegador bloqueó la pestaña, el PDF se descarga
-          const enlace = document.createElement('a');
-          enlace.href = url;
-          enlace.download = nombre;
-          document.body.appendChild(enlace);
-          enlace.click();
-          enlace.remove();
+    this.reporteService
+      .pdf(this.desde, this.hasta)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (pdf) => {
+          this.descargando.set(false);
+          const url = URL.createObjectURL(pdf);
+          if (ventana) {
+            ventana.location.href = url;
+          } else {
+            // Si el navegador bloqueó la pestaña, el PDF se descarga
+            const enlace = document.createElement('a');
+            enlace.href = url;
+            enlace.download = nombre;
+            document.body.appendChild(enlace);
+            enlace.click();
+            enlace.remove();
+          }
+          // Se libera después: si se libera al instante, la pestaña queda en blanco
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+        },
+        error: (err: HttpErrorResponse) => {
+          this.descargando.set(false);
+          ventana?.close();
+          this.notificacion.mostrar(this.mensajeAmigable(err, 'No se pudo generar el PDF.'), 'error');
         }
-        // Se libera después: si se libera al instante, la pestaña queda en blanco
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
-      },
-      error: (err: HttpErrorResponse) => {
-        this.descargando.set(false);
-        ventana?.close();
-        this.notificacion.mostrar(extraerMensajeError(err, 'No se pudo generar el PDF.'), 'error');
-      }
-    });
+      });
   }
 
   // ---------------------------------------------------------- Excel
@@ -239,22 +258,25 @@ export class ReportePanelComponent implements OnInit {
   descargarExcel(): void {
     if (!this.fechasValidas()) return;
     this.descargandoExcel.set(true);
-    this.reporteService.excel(this.desde, this.hasta).subscribe({
-      next: (archivo) => {
-        this.descargandoExcel.set(false);
-        const url = URL.createObjectURL(archivo);
-        const enlace = document.createElement('a');
-        enlace.href = url;
-        enlace.download = `Reporte-ventas-${this.desde}_${this.hasta}.xlsx`;
-        document.body.appendChild(enlace);
-        enlace.click();
-        enlace.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
-      },
-      error: (err: HttpErrorResponse) => {
-        this.descargandoExcel.set(false);
-        this.notificacion.mostrar(extraerMensajeError(err, 'No se pudo generar el Excel.'), 'error');
-      }
-    });
+    this.reporteService
+      .excel(this.desde, this.hasta)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (archivo) => {
+          this.descargandoExcel.set(false);
+          const url = URL.createObjectURL(archivo);
+          const enlace = document.createElement('a');
+          enlace.href = url;
+          enlace.download = `Reporte-ventas-${this.desde}_${this.hasta}.xlsx`;
+          document.body.appendChild(enlace);
+          enlace.click();
+          enlace.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+        },
+        error: (err: HttpErrorResponse) => {
+          this.descargandoExcel.set(false);
+          this.notificacion.mostrar(this.mensajeAmigable(err, 'No se pudo generar el Excel.'), 'error');
+        }
+      });
   }
 }

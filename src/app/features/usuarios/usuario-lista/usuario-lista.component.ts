@@ -1,4 +1,4 @@
-import { Component, OnInit, DestroyRef, inject, signal } from '@angular/core';
+import { Component, OnInit, OnDestroy, DestroyRef, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -8,7 +8,7 @@ import { RolService } from '../servicios/rol.service';
 import { BuscadorComponent } from '../../../shared/components/buscador/buscador.component';
 import { VentanaErrorComponent } from '../../../shared/components/ventana-error/ventana-error.component';
 import { UsuarioResponseDTO } from '../modelos/usuario.model';
-import { NotificationService } from '../../../core/services/notification.service';
+import { NotificationService, TipoNotificacion } from '../../../core/services/notification.service';
 import { ConsultaIdentidadService } from '../../../core/services/consulta-identidad.service';
 import { extraerMensajeError } from '../../../shared/utils/http-error.util';
 import { enmascararNombre } from '../../../shared/utils/privacidad.util';
@@ -22,7 +22,7 @@ declare var bootstrap: any;
   templateUrl: './usuario-lista.component.html',
   styleUrls: ['./usuario-lista.component.css']
 })
-export class UsuarioListaComponent implements OnInit {
+export class UsuarioListaComponent implements OnInit, OnDestroy {
   private usuarioService = inject(UsuarioService);
   private consulta = inject(ConsultaIdentidadService);
   private fb = inject(FormBuilder);
@@ -45,7 +45,6 @@ export class UsuarioListaComponent implements OnInit {
 
   usuarioParaEditar = signal<UsuarioResponseDTO | null>(null);
   hidePassword = signal<boolean>(true);
-  avisoGuardado = signal('');
   mostrarClave = signal(false);
   mostrarReglas = signal(false);
   private reglasTimer: ReturnType<typeof setTimeout> | null = null;
@@ -74,12 +73,23 @@ export class UsuarioListaComponent implements OnInit {
       .subscribe({
         next: (data) => this.rolesDisponibles.set(data),
         error: (err: HttpErrorResponse) => {
-          this.notificationService.mostrar(
+          this.notificar(
             extraerMensajeError(err, 'No se pudieron cargar los roles.'),
             'error'
           );
         }
       });
+  }
+
+  ngOnDestroy(): void {
+    if (this.reglasTimer) {
+      clearTimeout(this.reglasTimer);
+      this.reglasTimer = null;
+    }
+  }
+
+  private notificar(mensaje: string, tipo: TipoNotificacion = 'success', duracionMs = 3500): void {
+    this.notificationService.mostrar(mensaje, tipo, duracionMs);
   }
 
   togglePasswordVisibility(): void {
@@ -214,7 +224,7 @@ export class UsuarioListaComponent implements OnInit {
         },
         error: (err: HttpErrorResponse) => {
           console.error('Error al consultar la Base de Datos:', err);
-          this.notificationService.mostrar(
+          this.notificar(
             extraerMensajeError(err, 'No se pudo obtener la lista de usuarios.'),
             'error'
           );
@@ -264,6 +274,7 @@ export class UsuarioListaComponent implements OnInit {
 
     if (this.documentoIncorrecto) {
       this.errorDocumento.set('El DNI es incorrecto.');
+      this.notificar('El DNI ingresado no es válido.', 'error');
       return;
     }
 
@@ -275,48 +286,48 @@ export class UsuarioListaComponent implements OnInit {
     const fin = this.usuarioForm.value.fecFin;
 
     if (!this.usuarioForm.value.cuenta?.trim()) {
-      this.avisoGuardado.set('Ingrese la cuenta del usuario.');
+      this.notificar('Ingrese la cuenta del usuario.', 'error');
       return;
     }
     if (!this.usuarioForm.value.nombresCompleto?.trim()) {
-      this.avisoGuardado.set('Ingrese los nombres y apellidos.');
+      this.notificar('Ingrese los nombres y apellidos.', 'error');
       return;
     }
     if (!this.usuarioForm.value.codigoRol) {
-      this.avisoGuardado.set('Seleccione el rol.');
+      this.notificar('Seleccione el rol.', 'error');
       return;
     }
     if (this.usuarioForm.value.estado !== 'ACTIVO' && this.usuarioForm.value.estado !== 'INACTIVO') {
-      this.avisoGuardado.set('Elija Activo o Inactivo. El bloqueo lo pone el sistema, no este formulario.');
+      this.notificar('Elija Activo o Inactivo. El bloqueo lo pone el sistema, no este formulario.', 'error');
       return;
     }
     if (!/^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(email)) {
-      this.avisoGuardado.set('El correo debe llevar @ y punto.');
+      this.notificar('El correo debe llevar @ y punto.', 'error');
       return;
     }
     if (!/^9[0-9]{8}$/.test(telefono)) {
-      this.avisoGuardado.set('El teléfono debe empezar con 9 y tener 9 dígitos.');
+      this.notificar('El teléfono debe empezar con 9 y tener 9 dígitos.', 'error');
       return;
     }
     if (!/^[0-9]{8}$/.test(dni)) {
-      this.avisoGuardado.set('El DNI debe tener 8 dígitos, solo números.');
+      this.notificar('El DNI debe tener 8 dígitos, solo números.', 'error');
       return;
     }
     if (this.esPersonal()) {
       if (!tipo) {
-        this.avisoGuardado.set('Seleccione el tipo de contrato.');
+        this.notificar('Seleccione el tipo de contrato.', 'error');
         return;
       }
       if (!inicio) {
-        this.avisoGuardado.set('Ingrese la fecha de inicio del contrato.');
+        this.notificar('Ingrese la fecha de inicio del contrato.', 'error');
         return;
       }
       if (tipo === 'PLAZO_FIJO' && !fin) {
-        this.avisoGuardado.set('En plazo fijo debe ingresar la fecha de fin.');
+        this.notificar('En plazo fijo debe ingresar la fecha de fin.', 'error');
         return;
       }
       if (tipo === 'PLAZO_FIJO' && fin && inicio && fin < inicio) {
-        this.avisoGuardado.set('La fecha de fin no puede ser anterior a la de inicio.');
+        this.notificar('La fecha de fin no puede ser anterior a la de inicio.', 'error');
         return;
       }
     }
@@ -325,11 +336,11 @@ export class UsuarioListaComponent implements OnInit {
     const confirmar = this.usuarioForm.value.confirmarClave;
 
     if (clave && !this.claveSegura(clave)) {
-      this.avisoGuardado.set('La clave no cumple los requisitos.');
+      this.notificar('La clave no cumple los requisitos.', 'error');
       return;
     }
     if (clave && clave !== confirmar) {
-      this.avisoGuardado.set('Las claves no coinciden.');
+      this.notificar('Las claves no coinciden.', 'error');
       return;
     }
 
@@ -349,12 +360,13 @@ export class UsuarioListaComponent implements OnInit {
         .subscribe({
           next: () => {
             this.guardando.set(false);
-            this.avisoGuardado.set(this.mensajeSegunEstado(datosUsuario.estado, false));
+            this.cerrarModal();
+            this.notificar(this.mensajeSegunEstado(datosUsuario.estado, false), 'success');
             this.obtenerUsuarios();
           },
           error: (err: HttpErrorResponse) => {
             this.guardando.set(false);
-            this.avisoGuardado.set(extraerMensajeError(err, 'No se guardó el usuario.'));
+            this.notificar(extraerMensajeError(err, 'No se guardó el usuario.'), 'error');
           }
         });
     } else {
@@ -364,12 +376,13 @@ export class UsuarioListaComponent implements OnInit {
         .subscribe({
           next: () => {
             this.guardando.set(false);
-            this.avisoGuardado.set(this.mensajeSegunEstado(datosUsuario.estado, true));
+            this.cerrarModal();
+            this.notificar(this.mensajeSegunEstado(datosUsuario.estado, true), 'success');
             this.obtenerUsuarios();
           },
           error: (err: HttpErrorResponse) => {
             this.guardando.set(false);
-            this.avisoGuardado.set(extraerMensajeError(err, 'No se guardó el usuario.'));
+            this.notificar(extraerMensajeError(err, 'No se guardó el usuario.'), 'error');
           }
         });
     }
@@ -386,18 +399,6 @@ export class UsuarioListaComponent implements OnInit {
       return 'Usuario bloqueado. Debe comunicarse con el área de sistemas.';
     }
     return '¡Usuario actualizado exitosamente!';
-  }
-
-  aceptarAviso(): void {
-    const texto = this.avisoGuardado();
-    const cierra =
-      texto.includes('exitosamente') ||
-      texto.includes('inactivo') ||
-      texto.includes('bloqueado');
-    this.avisoGuardado.set('');
-    if (cierra) {
-      this.cerrarModal();
-    }
   }
 
   eliminarUsuario(idUsuario: number | undefined): void {
@@ -421,12 +422,12 @@ export class UsuarioListaComponent implements OnInit {
           );
           this.filtrarUsuarios(this.ultimoFiltro);
           this.eliminandoId.set(null);
-          this.notificationService.mostrar('Usuario eliminado exitosamente.', 'success');
+          this.notificar('Usuario eliminado exitosamente.', 'delete');
         },
         error: (err: HttpErrorResponse) => {
           console.error('Error al eliminar usuario:', err);
           this.eliminandoId.set(null);
-          this.notificationService.mostrar(
+          this.notificar(
             extraerMensajeError(
               err,
               'No se pudo eliminar el usuario. Verifique si tiene registros asociados.'
@@ -455,11 +456,12 @@ export class UsuarioListaComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () =>
-          this.avisoGuardado.set(
-            'El correo de activación fue enviado. Revise la bandeja de entrada.'
+          this.notificar(
+            'El correo de activación fue enviado. Revise la bandeja de entrada.',
+            'success'
           ),
         error: (err: HttpErrorResponse) =>
-          this.notificationService.mostrar(
+          this.notificar(
             extraerMensajeError(err, 'No se pudo reenviar.'),
             'error'
           )

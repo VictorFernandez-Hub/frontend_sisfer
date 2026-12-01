@@ -1,6 +1,7 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { BuscadorComponent } from '../../../shared/components/buscador/buscador.component';
 import { extraerMensajeError } from '../../../shared/utils/http-error.util';
 import { NotificationService } from '../../../core/services/notification.service';
@@ -21,10 +22,10 @@ type FiltroMovimiento = 'TODOS' | 'ENTRADAS' | 'SALIDAS';
 export class KardexListaComponent implements OnInit {
   private readonly kardexService = inject(KardexService);
   private readonly notificacion = inject(NotificationService);
+  private readonly destroyRef = inject(DestroyRef);
 
   movimientos = signal<MovimientoKardex[]>([]);
   cargando = signal<boolean>(false);
-  errorMessage = signal<string>('');
   termino = signal<string>('');
   filtro = signal<FiltroMovimiento>('TODOS');
   filtroTipo = signal<'' | TipoMovimiento>('');   // vacío = todos los tipos de movimiento
@@ -95,17 +96,19 @@ export class KardexListaComponent implements OnInit {
 
   cargarMovimientos(): void {
     this.cargando.set(true);
-    this.errorMessage.set('');
-    this.kardexService.obtenerMovimientos().subscribe({
-      next: (data) => {
-        this.movimientos.set(data);
-        this.cargando.set(false);
-      },
-      error: (err: HttpErrorResponse) => {
-        this.errorMessage.set(extraerMensajeError(err, 'No se pudo cargar el kardex.'));
-        this.cargando.set(false);
-      }
-    });
+    this.kardexService
+      .obtenerMovimientos()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (data) => {
+          this.movimientos.set(data);
+          this.cargando.set(false);
+        },
+        error: (err: HttpErrorResponse) => {
+          this.notificacion.mostrar(extraerMensajeError(err, 'No se pudo cargar el kardex.'), 'error');
+          this.cargando.set(false);
+        }
+      });
   }
 
   filtrarMovimientos(termino: string): void {

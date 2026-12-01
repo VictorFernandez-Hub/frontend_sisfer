@@ -1,7 +1,9 @@
 import { Component, inject, signal, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Cliente } from '../modelos/cliente.model';
 import { BuscadorComponent } from '../../../shared/components/buscador/buscador.component';
+import { extraerMensajeError } from '../../../shared/utils/http-error.util';
 import { ClienteService } from '../servicios/cliente.service';
 import { AuthService } from '@core/services/auth.service';
 import { ClienteFormComponent } from '../cliente-form/cliente-form.component';
@@ -72,9 +74,11 @@ export class ClienteListaComponent implements OnInit {
         this.clientes.set(data);
         this.cargando.set(false);
       },
-      error: (err) => {
+      error: (err: HttpErrorResponse) => {
         console.error('Error al obtener los clientes desde MySQL:', err);
-        this.errorMessage.set('No se pudieron obtener los datos. Verifique si inició sesión.');
+        const msg = extraerMensajeError(err, 'No se pudieron obtener los datos. Verifique si inició sesión.');
+        this.errorMessage.set(msg);
+        this.notificationService.mostrar(msg, 'error');
         this.cargando.set(false);
       }
     });
@@ -90,7 +94,7 @@ export class ClienteListaComponent implements OnInit {
     this.clienteParaEditar.set(cliente);
   }
 
-guardarCliente(valoresForm: Cliente): void {
+  guardarCliente(valoresForm: Cliente): void {
     this.errorMessage.set('');
 
     if (this.clienteParaEditar()) {
@@ -103,19 +107,14 @@ guardarCliente(valoresForm: Cliente): void {
       this.clienteService.actualizarCliente(id, clienteActualizar).subscribe({
         next: () => {
           this.cargarClientes();
-          this.cerrarModal(); // <--- Aquí corregido con 'a' normal
-          
-          this.notificationService.visible.set(true);
-          this.notificationService.tipo.set('success');
-          this.notificationService.mensaje.set('Cliente actualizado exitosamente.');
+          this.cerrarModal();
+          this.notificationService.mostrar('Cliente actualizado exitosamente.', 'success');
         },
-        error: (err) => {
+        error: (err: HttpErrorResponse) => {
           console.error('Error al actualizar el cliente:', err);
-          this.errorMessage.set('Error al actualizar el cliente en la base de datos.');
-          
-          this.notificationService.visible.set(true);
-          this.notificationService.tipo.set('error');
-          this.notificationService.mensaje.set('No se pudo actualizar el cliente.');
+          const msg = extraerMensajeError(err, 'No se pudo actualizar el cliente.');
+          this.errorMessage.set(msg);
+          this.notificationService.mostrar(msg, 'error');
         }
       });
     } else {
@@ -126,23 +125,19 @@ guardarCliente(valoresForm: Cliente): void {
       this.clienteService.crearCliente(nuevoCliente).subscribe({
         next: () => {
           this.cargarClientes();
-          this.cerrarModal(); // <--- Aquí corregido con 'a' normal
-          
-          this.notificationService.visible.set(true);
-          this.notificationService.tipo.set('success');
-          this.notificationService.mensaje.set('Cliente registrado correctamente.');
+          this.cerrarModal();
+          this.notificationService.mostrar('Cliente registrado correctamente.', 'success');
         },
-        error: (err) => {
+        error: (err: HttpErrorResponse) => {
           console.error('Error al crear el cliente:', err);
-          this.errorMessage.set('Error al guardar el cliente en la base de datos.');
-          
-          this.notificationService.visible.set(true);
-          this.notificationService.tipo.set('error');
-          this.notificationService.mensaje.set('No se pudo registrar el cliente.');
+          const msg = extraerMensajeError(err, 'No se pudo registrar el cliente.');
+          this.errorMessage.set(msg);
+          this.notificationService.mostrar(msg, 'error');
         }
       });
     }
   }
+
   eliminar(id_cliente: number | undefined): void {
     if (!id_cliente) return;
 
@@ -150,19 +145,13 @@ guardarCliente(valoresForm: Cliente): void {
       this.clienteService.eliminarCliente(id_cliente).subscribe({
         next: () => {
           this.cargarClientes();
-          
-          // Notificación global de eliminación
-          this.notificationService.visible.set(true);
-          this.notificationService.tipo.set('delete');
-          this.notificationService.mensaje.set('Cliente eliminado correctamente.');
+          this.notificationService.mostrar('Cliente eliminado correctamente.', 'delete');
         },
-        error: (err) => {
+        error: (err: HttpErrorResponse) => {
           console.error('Error al eliminar el cliente:', err);
-          this.errorMessage.set('No se pudo eliminar el cliente.');
-          
-          this.notificationService.visible.set(true);
-          this.notificationService.tipo.set('error');
-          this.notificationService.mensaje.set('No se pudo eliminar el cliente.');
+          const msg = extraerMensajeError(err, 'No se pudo eliminar el cliente.');
+          this.errorMessage.set(msg);
+          this.notificationService.mostrar(msg, 'error');
         }
       });
     }

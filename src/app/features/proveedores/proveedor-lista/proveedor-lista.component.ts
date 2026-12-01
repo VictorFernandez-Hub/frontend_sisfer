@@ -1,13 +1,15 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, DestroyRef, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { BuscadorComponent } from '../../../shared/components/buscador/buscador.component';
 import { VentanaErrorComponent } from '../../../shared/components/ventana-error/ventana-error.component';
 import { extraerMensajeError } from '../../../shared/utils/http-error.util';
 import { enmascararNombre } from '../../../shared/utils/privacidad.util';
 import { ConsultaIdentidadService } from '../../../core/services/consulta-identidad.service';
 import { AuthService } from '../../../core/services/auth.service';
+import { NotificationService, TipoNotificacion } from '../../../core/services/notification.service';
 import { Proveedor, TipoDocProveedor } from '../modelos/proveedor.model';
 import { ProveedorService } from '../servicios/proveedor.service';
 
@@ -30,23 +32,24 @@ export class ProveedorListaComponent implements OnInit {
   private fb = inject(FormBuilder);
   private proveedorService = inject(ProveedorService);
   private consulta = inject(ConsultaIdentidadService);
+  private authService = inject(AuthService);
+  private destroyRef = inject(DestroyRef);
+  notificationService = inject(NotificationService);
+
   avisoDocumento = signal('');
   errorDocumento = signal('');
   private ultimaConsulta = '';
   private documentoIncorrecto = false;
-  private authService = inject(AuthService);
 
   proveedores = signal<Proveedor[]>([]);
   proveedorParaEditar = signal<Proveedor | null>(null);
   cargando = signal<boolean>(false);
   guardando = signal<boolean>(false);
-  errorMessage = signal<string>('');      // Errores de la tabla
-  errorFormulario = signal<string>('');   // Errores dentro del modal
   termino = signal<string>('');
 
   // Mismos roles que SecurityConfig para /api/proveedores/**
   readonly puedeGestionar = computed(() => this.authService.tieneRol([
-    'ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA','ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO', 'MOD_PROVEEDORES'
+    'ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO', 'MOD_PROVEEDORES'
   ]));
 
   // Filtro en memoria: documento, razón social, nombre comercial o contacto
@@ -70,6 +73,10 @@ export class ProveedorListaComponent implements OnInit {
     this.cargarProveedores();
   }
 
+  private notificar(mensaje: string, tipo: TipoNotificacion = 'success', duracionMs = 3500): void {
+    this.notificationService.mostrar(mensaje, tipo, duracionMs);
+  }
+
   private initForm(): void {
     this.proveedorForm = this.fb.group({
       id_proveedor: [{ value: null, disabled: true }],
@@ -89,14 +96,17 @@ export class ProveedorListaComponent implements OnInit {
 
   /** Cambia la validación del N° de documento según el tipo elegido */
   private escucharCambioTipoDoc(): void {
-    this.proveedorForm.get('tipo_doc')?.valueChanges.subscribe((tipo: TipoDocProveedor) => {
-      const control = this.proveedorForm.get('num_doc');
-      const regla = PATRONES_DOC[tipo] ?? PATRONES_DOC.RUC;
-      control?.setValidators([Validators.required, Validators.pattern(regla.patron)]);
-      control?.updateValueAndValidity();
-      this.ultimaConsulta = '';
-      this.avisoDocumento.set('');
-    });
+    this.proveedorForm
+      .get('tipo_doc')
+      ?.valueChanges.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((tipo: TipoDocProveedor) => {
+        const control = this.proveedorForm.get('num_doc');
+        const regla = PATRONES_DOC[tipo] ?? PATRONES_DOC.RUC;
+        control?.setValidators([Validators.required, Validators.pattern(regla.patron)]);
+        control?.updateValueAndValidity();
+        this.ultimaConsulta = '';
+        this.avisoDocumento.set('');
+      });
   }
 
   buscarDocumento(): void {
@@ -105,40 +115,56 @@ export class ProveedorListaComponent implements OnInit {
     if (tipo !== 'RUC' && tipo !== 'DNI') return;
     const largo = tipo === 'RUC' ? 11 : 8;
     if (numero.length !== largo || numero === this.ultimaConsulta) return;
+
     this.ultimaConsulta = numero;
     this.avisoDocumento.set('Buscando datos...');
+
     const alFallar = (err: HttpErrorResponse) => {
       this.avisoDocumento.set('');
       this.documentoIncorrecto = true;
       this.proveedorForm.patchValue({ razon_social: '' });
-      this.errorDocumento.set(extraerMensajeError(err, `El ${tipo} es incorrecto.`));
+      const msg = extraerMensajeError(err, `El ${tipo} es incorrecto.`);
+      this.errorDocumento.set(msg);
+      this.notificar(msg, 'error');
     };
+
     if (tipo === 'RUC') {
-      this.consulta.ruc(numero).subscribe({
-        next: datos => {
-          if (!datos.razonSocial) {
-            this.avisoDocumento.set('No se encontró. Escriba el nombre.');
-            return;
-          }
-          this.proveedorForm.patchValue({ razon_social: datos.razonSocial, direccion: datos.direccion || this.proveedorForm.get('direccion')?.value });
-          this.documentoIncorrecto = false;
-          this.avisoDocumento.set('Datos encontrados. Revise el nombre antes de guardar.');
-        },
-        error: alFallar
-      });
+      this.consulta
+        .ruc(numero)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: datos => {
+            if (!datos.razonSocial) {
+              this.avisoDocumento.set('No se encontró. Escriba el nombre.');
+              return;
+            }
+            this.proveedorForm.patchValue({
+              razon_social: datos.razonSocial,
+              direccion: datos.direccion || this.proveedorForm.get('direccion')?.value
+            });
+            this.documentoIncorrecto = false;
+            this.errorDocumento.set('');
+            this.avisoDocumento.set('Datos encontrados. Revise el nombre antes de guardar.');
+          },
+          error: alFallar
+        });
     } else {
-      this.consulta.dni(numero).subscribe({
-        next: datos => {
-          if (!datos.nombreCompleto) {
-            this.avisoDocumento.set('No se encontró. Escriba el nombre.');
-            return;
-          }
-          this.proveedorForm.patchValue({ razon_social: datos.nombreCompleto });
-          this.documentoIncorrecto = false;
-          this.avisoDocumento.set('Datos encontrados. Revise el nombre antes de guardar.');
-        },
-        error: alFallar
-      });
+      this.consulta
+        .dni(numero)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: datos => {
+            if (!datos.nombreCompleto) {
+              this.avisoDocumento.set('No se encontró. Escriba el nombre.');
+              return;
+            }
+            this.proveedorForm.patchValue({ razon_social: datos.nombreCompleto });
+            this.documentoIncorrecto = false;
+            this.errorDocumento.set('');
+            this.avisoDocumento.set('Datos encontrados. Revise el nombre antes de guardar.');
+          },
+          error: alFallar
+        });
     }
   }
 
@@ -153,41 +179,47 @@ export class ProveedorListaComponent implements OnInit {
   }
 
   esInvalido(campo: string): boolean {
-  const control = this.proveedorForm.get(campo);
-  if (!control) return false;
-  const tieneValor = control.value !== null && control.value !== '';
-  return control.invalid && (control.touched || tieneValor);
+    const control = this.proveedorForm.get(campo);
+    if (!control) return false;
+    const tieneValor = control.value !== null && control.value !== '';
+    return control.invalid && (control.touched || tieneValor);
   }
-  
+
   filtrarProveedores(termino: string): void {
     this.termino.set(termino);
   }
 
   cargarProveedores(): void {
     this.cargando.set(true);
-    this.errorMessage.set('');
 
-    this.proveedorService.obtenerProveedores().subscribe({
-      next: (data) => {
-        this.proveedores.set(data);
-        this.cargando.set(false);
-      },
-      error: (err: HttpErrorResponse) => {
-        console.error('Error al obtener los proveedores:', err);
-        this.errorMessage.set(extraerMensajeError(err, 'No se pudieron cargar los proveedores.'));
-        this.cargando.set(false);
-      }
-    });
+    this.proveedorService
+      .obtenerProveedores()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (data) => {
+          this.proveedores.set(data);
+          this.cargando.set(false);
+        },
+        error: (err: HttpErrorResponse) => {
+          console.error('Error al obtener los proveedores:', err);
+          this.notificar(extraerMensajeError(err, 'No se pudieron cargar los proveedores.'), 'error');
+          this.cargando.set(false);
+        }
+      });
   }
 
   prepararNuevoProveedor(): void {
-    this.errorFormulario.set('');
     this.proveedorParaEditar.set(null);
+    this.documentoIncorrecto = false;
+    this.ultimaConsulta = '';
+    this.avisoDocumento.set('');
+    this.errorDocumento.set('');
     this.resetearFormulario();
   }
 
   editar(proveedor: Proveedor): void {
-    this.errorFormulario.set('');
+    this.documentoIncorrecto = false;
+    this.errorDocumento.set('');
     this.proveedorParaEditar.set(proveedor);
     this.proveedorForm.patchValue({
       id_proveedor: proveedor.id_proveedor,
@@ -206,17 +238,21 @@ export class ProveedorListaComponent implements OnInit {
   }
 
   guardarProveedor(): void {
+    if (this.guardando()) return;
+
     if (this.documentoIncorrecto) {
       const tipo = this.proveedorForm.get('tipo_doc')?.value === 'DNI' ? 'DNI' : 'RUC';
-      this.errorDocumento.set(`El ${tipo} es incorrecto.`);
+      const msg = `El ${tipo} es incorrecto.`;
+      this.errorDocumento.set(msg);
+      this.notificar(msg, 'error');
       return;
     }
     if (this.proveedorForm.invalid) {
       this.proveedorForm.markAllAsTouched();
+      this.notificar('Complete y corrija los campos obligatorios del formulario.', 'error');
       return;
     }
 
-    this.errorFormulario.set('');
     this.guardando.set(true);
     const valores = this.proveedorForm.getRawValue();
     const proveedor: Proveedor = {
@@ -229,50 +265,66 @@ export class ProveedorListaComponent implements OnInit {
       ? this.proveedorService.actualizarProveedor(editando.id_proveedor!, proveedor)
       : this.proveedorService.crearProveedor(proveedor);
 
-    peticion.subscribe({
-      next: () => {
-        this.guardando.set(false);
-        this.cargarProveedores();
-        this.cerrarModal();
-      },
-      error: (err: HttpErrorResponse) => {
-        console.error('Error al guardar el proveedor:', err);
-        this.guardando.set(false);
-        this.errorFormulario.set(extraerMensajeError(err, 'No se pudo guardar el proveedor.'));
-      }
-    });
+    peticion
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.guardando.set(false);
+          this.cerrarModal();
+          this.cargarProveedores();
+          this.notificar(
+            editando ? 'Proveedor actualizado exitosamente.' : 'Proveedor registrado exitosamente.',
+            'success'
+          );
+        },
+        error: (err: HttpErrorResponse) => {
+          console.error('Error al guardar el proveedor:', err);
+          this.guardando.set(false);
+          this.notificar(extraerMensajeError(err, 'No se pudo guardar el proveedor.'), 'error');
+        }
+      });
   }
 
   cambiarEstado(proveedor: Proveedor): void {
+    if (!proveedor.id_proveedor) return;
     const nuevoEstado = proveedor.estado === 'ACTIVO' ? 'INACTIVO' : 'ACTIVO';
-    this.errorMessage.set('');
 
-    // Se usa PUT (igual que Clientes) enviando el mismo proveedor con el nuevo estado
-    this.proveedorService.actualizarProveedor(proveedor.id_proveedor!, { ...proveedor, estado: nuevoEstado }).subscribe({
-      next: () => this.cargarProveedores(),
-      error: (err: HttpErrorResponse) => {
-        console.error('Error al cambiar el estado:', err);
-        this.errorMessage.set(extraerMensajeError(err, 'No se pudo cambiar el estado del proveedor.'));
-      }
-    });
+    this.proveedorService
+      .actualizarProveedor(proveedor.id_proveedor, { ...proveedor, estado: nuevoEstado })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.cargarProveedores();
+          this.notificar(`Estado actualizado a ${nuevoEstado}.`, 'success');
+        },
+        error: (err: HttpErrorResponse) => {
+          console.error('Error al cambiar el estado:', err);
+          this.notificar(extraerMensajeError(err, 'No se pudo cambiar el estado del proveedor.'), 'error');
+        }
+      });
   }
 
   eliminar(proveedor: Proveedor): void {
     if (!proveedor.id_proveedor) return;
     if (!confirm(`¿Eliminar al proveedor "${proveedor.razon_social}"?`)) return;
 
-    this.errorMessage.set('');
-    this.proveedorService.eliminarProveedor(proveedor.id_proveedor).subscribe({
-      next: () => this.cargarProveedores(),
-      error: (err: HttpErrorResponse) => {
-        console.error('Error al eliminar el proveedor:', err);
-        this.errorMessage.set(extraerMensajeError(err, 'No se pudo eliminar el proveedor.'));
-      }
-    });
+    this.proveedorService
+      .eliminarProveedor(proveedor.id_proveedor)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.cargarProveedores();
+          this.notificar('Proveedor eliminado exitosamente.', 'delete');
+        },
+        error: (err: HttpErrorResponse) => {
+          console.error('Error al eliminar el proveedor:', err);
+          this.notificar(extraerMensajeError(err, 'No se pudo eliminar el proveedor.'), 'error');
+        }
+      });
   }
-  
+
   resetearFormulario(): void {
-    this.errorFormulario.set('');
+    this.errorDocumento.set('');
     this.proveedorForm.reset({
       id_proveedor: this.proveedorParaEditar()?.id_proveedor ?? null,
       tipo_doc: 'RUC',
@@ -280,17 +332,19 @@ export class ProveedorListaComponent implements OnInit {
       razon_social: '',
       nom_comercial: '',
       telefono: '',
+      telefono_fijo: '',
+      anexo: '',
       email: '',
       direccion: '',
       contacto: '',
       estado: 'ACTIVO'
     });
   }
-  
+
   soloNumerosDoc(event: Event): void {
-  const input = event.target as HTMLInputElement;
-  const limpio = input.value.replace(/[^0-9]/g, '').slice(0, 11);
-  this.proveedorForm.get('num_doc')?.setValue(limpio, { emitEvent: false });
+    const input = event.target as HTMLInputElement;
+    const limpio = input.value.replace(/[^0-9]/g, '').slice(0, 11);
+    this.proveedorForm.get('num_doc')?.setValue(limpio, { emitEvent: false });
   }
 
   private cerrarModal(): void {

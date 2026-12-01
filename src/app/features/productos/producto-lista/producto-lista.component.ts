@@ -7,6 +7,7 @@ import { forkJoin } from 'rxjs';
 import { BuscadorComponent } from '../../../shared/components/buscador/buscador.component';
 import { extraerMensajeError } from '../../../shared/utils/http-error.util';
 import { AuthService } from '../../../core/services/auth.service';
+import { NotificationService } from '../../../core/services/notification.service';
 import { Producto } from '../modelos/producto.model';
 import { Catalogo } from '../modelos/catalogo.model';
 import { ProductoService } from '../servicios/producto.service';
@@ -25,6 +26,7 @@ export class ProductoListaComponent implements OnInit {
   private readonly productoService = inject(ProductoService);
   private readonly proveedorService = inject(ProveedorService);
   private readonly authService = inject(AuthService);
+  private readonly notificationService = inject(NotificationService);
 
   productos = signal<Producto[]>([]);
   proveedores = signal<Proveedor[]>([]);
@@ -95,7 +97,6 @@ export class ProductoListaComponent implements OnInit {
 
   productoForm!: FormGroup;
 
-  
   ngOnInit(): void {
     this.initForm();
     this.cargarCatalogos();
@@ -148,6 +149,7 @@ export class ProductoListaComponent implements OnInit {
     this.avisoCatalogo = '';
     if (!nombre) {
       this.errorAlta = 'Indique el nombre.';
+      this.notificationService.mostrar('Indique el nombre del catálogo.', 'error');
       return;
     }
     this.guardandoAlta.set(true);
@@ -164,30 +166,39 @@ export class ProductoListaComponent implements OnInit {
         this.nombreUnidad = '';
         this.codigoUnidad = '';
         const cual = tipo === 'categoria' ? 'La categoría' : tipo === 'marca' ? 'La marca' : 'La unidad';
-        this.avisoCatalogo = `${cual} "${creado.nombre}" ya quedó guardada. Puede cerrar con Listo.`;
+        const msg = `${cual} "${creado.nombre}" fue registrada exitosamente.`;
+        this.avisoCatalogo = `${msg} Puede cerrar con Listo.`;
+        this.notificationService.mostrar(msg, 'success');
         this.cargarCatalogos();
         this.cargarCatalogosTodos();
       },
       error: (err: HttpErrorResponse) => {
         this.guardandoAlta.set(false);
-        this.errorAlta = extraerMensajeError(err, 'No se pudo registrar.');
+        const msg = extraerMensajeError(err, 'No se pudo registrar.');
+        this.errorAlta = msg;
+        this.notificationService.mostrar(msg, 'error');
       }
     });
   }
 
   cambiarEstadoCatalogo(tipo: 'categorias' | 'marcas' | 'unidades', item: Catalogo): void {
     const estado = item.estado === 'INACTIVO' ? 'ACTIVO' : 'INACTIVO';
+    this.errorMessage.set('');
     this.productoService.cambiarEstadoCatalogo(tipo, item.id, estado).subscribe({
       next: () => {
         this.errorAlta = '';
-        this.avisoCatalogo = estado === 'INACTIVO'
+        const msg = estado === 'INACTIVO'
           ? `"${item.nombre}" quedó inactivo y ya no sale al crear un producto.`
           : `"${item.nombre}" quedó activo.`;
+        this.avisoCatalogo = msg;
+        this.notificationService.mostrar(msg, 'success');
         this.cargarCatalogos();
         this.cargarCatalogosTodos();
       },
       error: (err: HttpErrorResponse) => {
-        this.errorMessage.set(extraerMensajeError(err, 'No se pudo cambiar el estado.'));
+        const msg = extraerMensajeError(err, 'No se pudo cambiar el estado.');
+        this.errorMessage.set(msg);
+        this.notificationService.mostrar(msg, 'error');
       }
     });
   }
@@ -210,7 +221,9 @@ export class ProductoListaComponent implements OnInit {
         this.unidadesTodas.set(unidades);
       },
       error: (err: HttpErrorResponse) => {
-        this.errorMessage.set(extraerMensajeError(err, 'No se pudieron cargar los catálogos.'));
+        const msg = extraerMensajeError(err, 'No se pudieron cargar los catálogos.');
+        this.errorMessage.set(msg);
+        this.notificationService.mostrar(msg, 'error');
       }
     });
   }
@@ -229,7 +242,9 @@ export class ProductoListaComponent implements OnInit {
         this.proveedores.set(proveedores);
       },
       error: (err: HttpErrorResponse) => {
-        this.errorMessage.set(extraerMensajeError(err, 'No se pudieron cargar categorías, marcas, unidades y proveedores.'));
+        const msg = extraerMensajeError(err, 'No se pudieron cargar categorías, marcas, unidades y proveedores.');
+        this.errorMessage.set(msg);
+        this.notificationService.mostrar(msg, 'error');
       }
     });
   }
@@ -246,7 +261,9 @@ export class ProductoListaComponent implements OnInit {
         this.cargando.set(false);
       },
       error: (err: HttpErrorResponse) => {
-        this.errorMessage.set(extraerMensajeError(err, 'No se pudieron cargar los productos.'));
+        const msg = extraerMensajeError(err, 'No se pudieron cargar los productos.');
+        this.errorMessage.set(msg);
+        this.notificationService.mostrar(msg, 'error');
         this.cargando.set(false);
       }
     });
@@ -280,7 +297,9 @@ export class ProductoListaComponent implements OnInit {
     this.productoService.obtenerSiguienteCodigo().subscribe({
       next: ({ codigo }) => this.productoForm.patchValue({ codigo }),
       error: (err: HttpErrorResponse) => {
-        this.errorFormulario.set(extraerMensajeError(err, 'No se pudo generar el código del producto.'));
+        const msg = extraerMensajeError(err, 'No se pudo generar el código del producto.');
+        this.errorFormulario.set(msg);
+        this.notificationService.mostrar(msg, 'error');
       }
     });
   }
@@ -312,6 +331,7 @@ export class ProductoListaComponent implements OnInit {
       return;
     }
     this.errorFormulario.set('');
+    this.errorMessage.set('');
     this.guardando.set(true);
     const v = this.productoForm.getRawValue();
     const producto: Producto = {
@@ -339,7 +359,9 @@ export class ProductoListaComponent implements OnInit {
       producto.stock_inicial = Number(v.stock_inicial);
       if (producto.stock_inicial > 0 && !(Number(v.costo_apertura) > 0)) {
         this.guardando.set(false);
-        this.errorFormulario.set('Si ingresa stock inicial, indique el costo de apertura. Si no lo conoce, deje el stock en 0 y regístrelo con una compra.');
+        const msg = 'Si ingresa stock inicial, indique el costo de apertura. Si no lo conoce, deje el stock en 0 y regístrelo con una compra.';
+        this.errorFormulario.set(msg);
+        this.notificationService.mostrar(msg, 'error');
         return;
       }
       if (producto.stock_inicial > 0) {
@@ -355,10 +377,16 @@ export class ProductoListaComponent implements OnInit {
         this.guardando.set(false);
         this.cargarProductos();
         this.cerrarModal();
+        this.notificationService.mostrar(
+          editando ? 'Producto actualizado exitosamente.' : 'Producto registrado exitosamente.',
+          'success'
+        );
       },
       error: (err: HttpErrorResponse) => {
         this.guardando.set(false);
-        this.errorFormulario.set(extraerMensajeError(err, 'No se pudo guardar el producto.'));
+        const msg = extraerMensajeError(err, 'No se pudo guardar el producto.');
+        this.errorFormulario.set(msg);
+        this.notificationService.mostrar(msg, 'error');
       }
     });
   }
@@ -371,9 +399,14 @@ export class ProductoListaComponent implements OnInit {
     if (!confirm(`¿Borrar el producto "${p.codigo} - ${p.nombre}"?\n${detalle}\nEsta acción no se puede deshacer.`)) return;
     this.errorMessage.set('');
     this.productoService.eliminarProducto(p.id_producto).subscribe({
-      next: () => this.cargarProductos(),
+      next: () => {
+        this.cargarProductos();
+        this.notificationService.mostrar('Producto eliminado exitosamente.', 'delete');
+      },
       error: (err: HttpErrorResponse) => {
-        this.errorMessage.set(extraerMensajeError(err, 'No se pudo eliminar el producto.'));
+        const msg = extraerMensajeError(err, 'No se pudo eliminar el producto.');
+        this.errorMessage.set(msg);
+        this.notificationService.mostrar(msg, 'error');
       }
     });
   }
@@ -409,7 +442,7 @@ export class ProductoListaComponent implements OnInit {
     const minimo = Number(this.productoForm.get('stock_minimo')?.value);
     return !isNaN(inicial) && !isNaN(minimo) && minimo > 0 && inicial <= minimo;
   }
-  
+
   private cerrarModal(): void {
     const modalElement = document.getElementById('modalRegistroPro');
     if (modalElement) {

@@ -33,27 +33,6 @@
       </div>
 
       <div class="modal-body p-4">
-        @if (avisoGuardado()) {
-          <div
-            class="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center"
-            style="background: rgba(0,0,0,.35); z-index: 9999;"
-          >
-            <div class="bg-white rounded shadow p-4 text-center" style="min-width: 320px;">
-              <div
-                class="fw-bold mb-2"
-                [class.text-success]="avisoGuardado().includes('exitosamente')"
-                [class.text-danger]="!avisoGuardado().includes('exitosamente')"
-              >
-                {{ avisoGuardado().includes('exitosamente') ? 'Listo' : 'Atención' }}
-              </div>
-              <div class="mb-3">{{ avisoGuardado() }}</div>
-              <button type="button" class="btn btn-primary" (click)="aceptarAviso()">
-                Aceptar
-              </button>
-            </div>
-          </div>
-        }
-
         <form [formGroup]="usuarioForm" (ngSubmit)="guardarUsuario()" id="formUsuario">
           <h6 class="text-secondary mb-3">1. Datos de la persona</h6>
           <div class="row g-3">
