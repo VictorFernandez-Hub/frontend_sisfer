@@ -31,6 +31,12 @@
   font-size: 0.9rem;
 }
 
+.precio-fijo {
+  pointer-events: none;
+  caret-color: transparent;
+  cursor: default;
+}
+
 .billetera-qr {
   margin-top: 0.55rem;
   padding: 6px;

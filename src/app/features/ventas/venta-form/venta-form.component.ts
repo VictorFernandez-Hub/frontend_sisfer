@@ -221,12 +221,6 @@ export class VentaFormComponent implements OnInit, OnDestroy {
     });
   }
 
-  enfocarPrimerProducto(): void {
-    if (!this.venta()) {
-      this.selectores.get(1)?.enfocar();
-    }
-  }
-
   get titulo(): string {
     const v = this.venta();
     return v ? `Editar borrador ${v.numero}` : 'Nueva venta';
@@ -673,6 +667,7 @@ export class VentaFormComponent implements OnInit, OnDestroy {
       idMetodo: Number(this.idMetodo),
       observacion: this.observacion.trim(),
       codigoOperacion: this.referenciaPago(),
+      montoRecibido: this.pagoEnEfectivo() && this.recibido !== null ? Number(this.recibido) : null,
       lineas: this.lineas.map(l => ({
         idProducto: Number(l.idProducto),
         cantidad: Number(l.cantidad),

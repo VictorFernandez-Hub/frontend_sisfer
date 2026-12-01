@@ -53,9 +53,14 @@ export class ProductoListaComponent implements OnInit {
   soloStockBajo = signal<boolean>(false);
   verInactivos = signal<boolean>(false);
 
-  readonly puedeGestionar = computed(() => this.authService.tieneRol([
-    'ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO', 'MOD_PRODUCTOS'
-  ]));
+  readonly puedeGestionar = computed(() => {
+    const vendedor = this.authService.tieneRol(['VENDEDOR', 'ROLE_VENDEDOR'])
+      && !this.authService.tieneRol(['ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO']);
+    if (vendedor) return false;
+    return this.authService.tieneRol([
+      'ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO', 'MOD_PRODUCTOS'
+    ]);
+  });
 
   // Regla del negocio (igual que el backend): el precio de venta solo lo fija el administrador
   readonly puedeCambiarPrecio = computed(() => this.authService.tieneRol([
@@ -111,9 +116,9 @@ export class ProductoListaComponent implements OnInit {
       id_categoria: [null, [Validators.required]],
       id_marca: [null, [Validators.required]],
       id_unidad: [null, [Validators.required]],
-      id_proveedor: [null, [Validators.required]],
-      stock_inicial: [0, [Validators.required, Validators.min(0)]],
-      costo_apertura: [0, [Validators.min(0)]],
+      id_proveedor: [null],
+      stock_inicial: [{ value: 0, disabled: true }],
+      costo_apertura: [0],
       stock_minimo: [0, [Validators.required, Validators.min(0)]],
       // Precio al público en soles (incluye IGV). Es el que usa Ventas
       precio_venta: [0, [Validators.required, Validators.min(0), Validators.max(9999999999.99),
@@ -275,7 +280,7 @@ export class ProductoListaComponent implements OnInit {
     this.errorFormulario.set('');
     this.productoParaEditar.set(null);
     this.resetearFormulario();
-    this.productoForm.get('stock_inicial')?.enable();
+    this.productoForm.get('precio_venta')?.disable();
     // El backend calcula el código: también cuenta los productos eliminados, que la lista no muestra
     this.productoService.obtenerSiguienteCodigo().subscribe({
       next: ({ codigo }) => this.productoForm.patchValue({ codigo }),
@@ -302,8 +307,12 @@ export class ProductoListaComponent implements OnInit {
       precio_venta: Number(p.precio_venta ?? 0),
       estado: p.estado
     });
-    // Al editar, el stock solo cambia con compras, ventas o ajustes
     this.productoForm.get('stock_inicial')?.disable();
+    if (this.puedeCambiarPrecio()) {
+      this.productoForm.get('precio_venta')?.enable();
+    } else {
+      this.productoForm.get('precio_venta')?.disable();
+    }
   }
 
   guardarProducto(): void {
@@ -320,31 +329,18 @@ export class ProductoListaComponent implements OnInit {
       id_categoria: Number(v.id_categoria),
       id_marca: Number(v.id_marca),
       id_unidad: Number(v.id_unidad),
-      id_proveedor: Number(v.id_proveedor),
       stock_minimo: Number(v.stock_minimo)
     };
     delete producto.precio_compra;
     delete producto.costo_apertura;
-    // El precio de venta solo lo envía quien puede cambiarlo; si no, el backend conserva el actual
-    if (this.puedeCambiarPrecio()) {
+    producto.id_proveedor = null;
+    delete producto.stock_inicial;
+
+    const editando = this.productoParaEditar();
+    if (editando && this.puedeCambiarPrecio()) {
       producto.precio_venta = Number(v.precio_venta);
     } else {
       delete producto.precio_venta;
-    }
-
-    const editando = this.productoParaEditar();
-    if (editando) {
-      delete producto.stock_inicial; // El backend lo ignora al editar; no se envía
-    } else {
-      producto.stock_inicial = Number(v.stock_inicial);
-      if (producto.stock_inicial > 0 && !(Number(v.costo_apertura) > 0)) {
-        this.guardando.set(false);
-        this.errorFormulario.set('Si ingresa stock inicial, indique el costo de apertura. Si no lo conoce, deje el stock en 0 y regístrelo con una compra.');
-        return;
-      }
-      if (producto.stock_inicial > 0) {
-        producto.precio_compra = Number(v.costo_apertura);
-      }
     }
     const peticion = editando
       ? this.productoService.actualizarProducto(editando.id_producto!, producto)
@@ -396,20 +392,6 @@ export class ProductoListaComponent implements OnInit {
     });
   }
 
-  /** Solo al crear, y solo si van a ingresar unidades: ahí el costo de apertura es obligatorio. */
-  muestraCostoApertura(): boolean {
-    if (this.productoParaEditar()) return false;
-    return Number(this.productoForm.get('stock_inicial')?.value) > 0;
-  }
-
-  /** El stock inicial ya quedó en el mínimo o por debajo: se avisa antes de guardar */
-  stockInicialBajo(): boolean {
-    if (this.productoParaEditar()) return false;
-    const inicial = Number(this.productoForm.get('stock_inicial')?.value);
-    const minimo = Number(this.productoForm.get('stock_minimo')?.value);
-    return !isNaN(inicial) && !isNaN(minimo) && minimo > 0 && inicial <= minimo;
-  }
-  
   private cerrarModal(): void {
     const modalElement = document.getElementById('modalRegistroPro');
     if (modalElement) {

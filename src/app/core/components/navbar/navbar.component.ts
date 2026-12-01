@@ -27,7 +27,7 @@ export class NavbarComponent implements OnInit {
 
   //CONFIGURACION DE ROLES PARA QUE PUEDAN VER O MODIFCIAR
   readonly ROLES_CLIENTES = ['ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'VENDEDOR', 'ROLE_VENDEDOR', 'GERENTE', 'ROLE_GERENTE'];
-  readonly ROLES_PRODUCTOS = ['ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO', 'VENDEDOR', 'ROLE_VENDEDOR', 'GERENTE', 'ROLE_GERENTE'];
+  readonly ROLES_PRODUCTOS = ['ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO', 'GERENTE', 'ROLE_GERENTE'];
   readonly ROLES_VENTAS = ['ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'VENDEDOR', 'ROLE_VENDEDOR', 'GERENTE', 'ROLE_GERENTE'];
   readonly ROLES_COBROS = ['ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO'];
   readonly ROLES_COMPRAS = ['ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA','ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO', 'GERENTE', 'ROLE_GERENTE'];
@@ -80,6 +80,12 @@ export class NavbarComponent implements OnInit {
 
   tieneRol(rolesPermitidos: string[]): boolean {
     return this.authService.tieneRol(rolesPermitidos);
+  }
+
+  // El vendedor vende y atiende clientes. No administra productos ni el inventario.
+  esVendedorDeMostrador(): boolean {
+    return this.tieneRol(['VENDEDOR', 'ROLE_VENDEDOR'])
+      && !this.tieneRol(['ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO']);
   }
 
   logout(): void {

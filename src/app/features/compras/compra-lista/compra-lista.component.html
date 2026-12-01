@@ -38,13 +38,14 @@
       <h6 class="text-secondary">1. Proveedor y documento</h6>
       <div class="row g-3 mb-3">
         <div class="col-12 col-md-5 position-relative">
-          <label for="compProveedor" class="form-label small mb-1">Proveedor *</label>
+          <label for="compProveedor" class="form-label small mb-1">RUC *</label>
           <div class="input-group input-group-sm">
             <input id="compProveedor" type="text" class="form-control form-control-sm" autocomplete="off"
-              placeholder="Escriba razón social o RUC/DNI..."
+              inputmode="numeric"
+              placeholder="Escriba el número de RUC"
               [ngModel]="busquedaProveedor" (ngModelChange)="onBuscarProveedorChange($event)"
               (keydown)="onKeyDownProveedor($event)"
-              (focus)="menuProveedorAbierto = true; indiceProveedorActivo = 0"
+              (focus)="indiceProveedorActivo = 0"
               (blur)="cerrarMenuProveedorConRetraso()">
             @if (busquedaProveedor) {
             <button type="button" class="btn btn-outline-secondary" (mousedown)="$event.preventDefault(); limpiarProveedor()"
@@ -76,17 +77,13 @@
           <input id="compFecha" type="date" class="form-control form-control-sm" [(ngModel)]="fecCompra">
         </div>
         <div class="col-6 col-md-2">
-          <label for="compTipoDoc" class="form-label small mb-1">Tipo de documento</label>
-          <select id="compTipoDoc" class="form-select form-select-sm" [(ngModel)]="tipoDoc">
-            <option value="FACTURA">Factura</option>
-            <option value="BOLETA">Boleta</option>
-            <option value="GUIA">Guía de remisión</option>
-          </select>
+          <label class="form-label small mb-1">Documento</label>
+          <input type="text" class="form-control form-control-sm bg-light" value="Factura" readonly tabindex="-1">
         </div>
         <div class="col-12 col-md-3">
-          <label for="compNumDoc" class="form-label small mb-1">N° del documento</label>
-          <input id="compNumDoc" type="text" maxlength="30" class="form-control form-control-sm"
-            placeholder="Ej. F001-000123" [(ngModel)]="numDoc">
+          <label for="compNumDoc" class="form-label small mb-1">N° de factura</label>
+          <input id="compNumDoc" type="text" class="form-control form-control-sm bg-light"
+            [value]="numDoc" readonly tabindex="-1">
         </div>
       </div>
 
@@ -118,7 +115,7 @@
                     placeholder="Escriba código o nombre del producto..."
                     [ngModel]="l.busquedaProducto" (ngModelChange)="onBuscarProductoChange(l, $event)"
                     (keydown)="onKeyDownProducto($event, l)"
-                    (focus)="l.menuProductoAbierto = true; l.indiceProductoActivo = 0"
+                    (focus)="l.indiceProductoActivo = 0"
                     (blur)="cerrarMenuProductoConRetraso(l)"
                     [attr.aria-label]="'Producto de la línea ' + ($index + 1)">
                   @if (l.busquedaProducto) {
@@ -194,13 +191,13 @@
 
       <div class="d-flex justify-content-end gap-2 mt-3">
         <button type="button" class="btn btn-light" (click)="cancelarForm()" [disabled]="guardando()">Cancelar</button>
-        <button type="button" class="btn btn-primary" (click)="guardarBorrador()" [disabled]="guardando()">
+        <button type="button" class="btn btn-success" (click)="guardarBorrador()" [disabled]="guardando()">
           @if (guardando()) { <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span> }
-          Guardar
+          Confirmar compra
         </button>
       </div>
       <p class="small text-secondary mt-2 mb-0">
-        En borrador el stock todavía no cambia. Al confirmar la compra, la mercadería entra al stock y se anota en el Kardex.
+        Al confirmar, la mercadería entra al stock y se anota en el Kardex. Después el administrador del negocio pone el precio de venta.
       </p>
     </div>
   </div>
@@ -262,7 +259,7 @@
         <div class="fw-bold fs-6">Total: S/ {{ d.totTotal | number:'1.2-2' }}</div>
       </div>
 
-      @if (d.estado === 'BORRADOR' && puedeGestionar) {
+      @if (d.estado === 'BORRADOR' && puedeAnular) {
       <div class="d-flex justify-content-end gap-2">
         <button type="button" class="btn btn-outline-danger" (click)="anular(d.idCompra, d.numero)" [disabled]="guardando()">
           Anular
@@ -289,7 +286,6 @@
       <select id="filtroEstadoCompra" class="form-select form-select-sm"
         [value]="filtroEstado()" (change)="cambiarEstado($event)">
         <option value="TODOS">Todos</option>
-        <option value="BORRADOR">Borrador</option>
         <option value="CONFIRMADA">Confirmada</option>
         <option value="ANULADA">Anulada</option>
       </select>
@@ -302,16 +298,6 @@
         @for (nombre of proveedoresEnLista(); track nombre) {
         <option [value]="nombre">{{ nombre }}</option>
         }
-      </select>
-    </div>
-    <div>
-      <label for="filtroTipoDocCompra" class="form-label text-white small mb-1">Documento</label>
-      <select id="filtroTipoDocCompra" class="form-select form-select-sm"
-        [value]="filtroTipoDoc()" (change)="cambiarTipoDoc($event)">
-        <option value="">Todos</option>
-        <option value="FACTURA">Factura</option>
-        <option value="BOLETA">Boleta</option>
-        <option value="GUIA">Guía de remisión</option>
       </select>
     </div>
     <div>

@@ -36,7 +36,7 @@
 <div class="container-fluid mt-4">
   <h2 class="text-white text-center mt-4 mb-3 fw-bold">Listado General de Productos</h2>
 
-  <app-buscador [placeholder]="'Buscar por código, nombre, proveedor, categoría o marca...'"
+  <app-buscador [placeholder]="puedeCambiarPrecio() ? 'Buscar por código, nombre, proveedor, categoría o marca...' : 'Buscar por código, nombre, categoría o marca...'"
     (alBuscar)="filtrarProductos($event)">
   </app-buscador>
 
@@ -54,7 +54,7 @@
   </div>
   }
 
-  @if (totalSinPrecio() > 0 && !verInactivos()) {
+  @if (puedeCambiarPrecio() && totalSinPrecio() > 0 && !verInactivos()) {
   <div class="alert alert-info d-flex align-items-center gap-2 py-2 shadow-sm" role="status">
     <i class="bi bi-tag-fill" aria-hidden="true"></i>
     <span>
@@ -80,10 +80,14 @@
           <tr>
             <th scope="col" class="py-2 ps-3">Código</th>
             <th scope="col" class="py-2">Producto</th>
+            @if (puedeCambiarPrecio()) {
             <th scope="col" class="py-2">Proveedor</th>
+            }
             <th scope="col" class="py-2">Categoría</th>
             <th scope="col" class="py-2">Marca</th>
+            @if (puedeCambiarPrecio()) {
             <th scope="col" class="text-end py-2">P. Venta</th>
+            }
             <th scope="col" class="text-end py-2">Stock</th>
             <th scope="col" class="text-end py-2">Mínimo</th>
             <th scope="col" class="py-2">Estado</th>
@@ -95,7 +99,7 @@
         <tbody>
           @if (cargando()) {
           <tr>
-            <td colspan="10" class="text-center py-4 text-secondary">
+            <td [attr.colspan]="puedeCambiarPrecio() ? 10 : 8" class="text-center py-4 text-secondary">
               <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
               Cargando productos...
             </td>
@@ -110,6 +114,7 @@
               <div class="text-secondary small text-truncate">{{ p.descripcion }}</div>
               }
             </td>
+            @if (puedeCambiarPrecio()) {
             <td class="text-dark text-truncate celda-proveedor">
               @if (p.proveedor) {
               {{ p.proveedor }}
@@ -117,8 +122,10 @@
               <span class="text-muted fst-italic">Sin proveedor</span>
               }
             </td>
+            }
             <td class="text-dark">{{ p.categoria }}</td>
             <td class="text-secondary">{{ p.marca }}</td>
+            @if (puedeCambiarPrecio()) {
             <td class="text-end">
               @if (sinPrecio(p)) {
               <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle py-1 px-2"
@@ -127,6 +134,7 @@
               <span class="fw-semibold text-dark">S/ {{ p.precio_venta | number:'1.2-2' }}</span>
               }
             </td>
+            }
             <td class="text-end">
               <span class="badge py-1 px-2" [ngClass]="{
                   'bg-success-subtle text-success border border-success-subtle': p.nivel_stock === 'OK',
@@ -177,7 +185,7 @@
           </tr>
           } @empty {
           <tr>
-            <td colspan="10" class="text-center py-5 bg-light">
+            <td [attr.colspan]="puedeCambiarPrecio() ? 10 : 8" class="text-center py-5 bg-light">
               <div class="d-flex flex-column align-items-center justify-content-center py-3">
                 <div class="text-secondary bg-white shadow-sm rounded-circle p-3 mb-3">
                   <i class="bi bi-box-seam fs-3 text-muted" aria-hidden="true"></i>
@@ -229,23 +237,6 @@
               </div>
 
               <div class="form-floating mb-3">
-                <select class="form-select" formControlName="id_proveedor"
-                  [class.is-invalid]="esInvalido('id_proveedor')">
-                  <option [ngValue]="null" disabled>Seleccione...</option>
-                  @for (pr of proveedores(); track pr.id_proveedor) {
-                  <option [ngValue]="pr.id_proveedor">{{ pr.razon_social }} ({{ pr.tipo_doc }} {{ pr.num_doc }})
-                  </option>
-                  }
-                </select>
-                <label>Proveedor *</label>
-                @if (proveedores().length === 0) {
-                <div class="form-text text-danger">No hay proveedores activos. Registre uno en Proveedores.</div>
-                } @else {
-                <div class="invalid-feedback">Seleccione el proveedor.</div>
-                }
-              </div>
-
-              <div class="form-floating mb-3">
                 <select class="form-select" formControlName="id_categoria">
                   <option [ngValue]="null" disabled>Seleccione...</option>
                   @for (c of categorias(); track c.id) {
@@ -287,72 +278,52 @@
               </div>
             </div>
 
-            <div class="col-12"><h6 class="text-secondary mb-0">2. Precio y existencia</h6></div>
+            <div class="col-12"><h6 class="text-secondary mb-0">2. Existencia</h6></div>
             <div class="col-12">
-              <div class="row g-2">
-                <div class="col-12">
-                  <div class="form-floating mb-1">
-                    <input type="number" class="form-control text-end" formControlName="stock_inicial" min="0" step="any"
-                      [class.is-invalid]="esInvalido('stock_inicial')" />
-                    <label>{{ productoParaEditar() ? 'Stock actual *' : 'Stock inicial' }}</label>
-                  </div>
-                </div>
-                <div class="col-12">
-                  <div class="form-floating mb-1">
-                    <input type="number" class="form-control text-end" formControlName="stock_minimo" min="0" step="any"
-                      [class.is-invalid]="esInvalido('stock_minimo')" />
-                    <label>Stock mínimo (alerta) *</label>
-                  </div>
-                </div>
+              <div class="form-floating mb-1">
+                <input type="text" class="form-control text-end bg-light" [value]="productoParaEditar() ? (productoParaEditar()!.stock_actual | number:'1.0-3') : '0'" readonly tabindex="-1" />
+                <label>Stock</label>
               </div>
               <div class="small text-muted mb-3">
+                <i class="bi bi-lock me-1"></i>
                 @if (productoParaEditar()) {
-                <i class="bi bi-lock me-1"></i>El stock actual solo cambia con compras, ventas o ajustes.
+                El stock solo cambia con una compra, una venta o un ajuste.
                 } @else {
-                <i class="bi bi-info-circle me-1"></i>Deje 0 si todavía no hay mercadería: el stock sube al registrar la compra. Si ya hay unidades en el almacén, escriba cuántas y después cuánto costaron.
+                Empieza en 0. Las unidades entran cuando se confirma la compra.
                 }
               </div>
-              @if (muestraCostoApertura()) {
               <div class="form-floating mb-3">
-                <input type="number" class="form-control text-end" formControlName="costo_apertura" min="0.01" step="0.01" />
-                <label>Costo de apertura con IGV (S/) *</label>
+                <input type="number" class="form-control text-end" formControlName="stock_minimo" min="0" step="any"
+                  [class.is-invalid]="esInvalido('stock_minimo')" />
+                <label>Stock mínimo (alerta) *</label>
               </div>
-              }
-
-              @if (stockInicialBajo()) {
-              <div class="alert alert-warning py-2 small d-flex align-items-center gap-2">
-                <i class="bi bi-exclamation-triangle-fill"></i>
-                El producto empezará con alerta de stock mínimo.
-              </div>
-              }
 
               @if (productoParaEditar()) {
               <div class="form-floating mb-1">
-                <input type="text" class="form-control text-end bg-light" [value]="precioCompraActual() | number:'1.2-2'" disabled />
+                <input type="text" class="form-control text-end bg-light" [value]="precioCompraActual() | number:'1.2-2'" readonly tabindex="-1" />
                 <label>Costo promedio (S/)</label>
               </div>
               <div class="small text-muted mb-3">
-                <i class="bi bi-lock me-1"></i>Lo fijan las compras. En esta pantalla no se edita.
+                <i class="bi bi-lock me-1"></i>Lo fija la compra. Aquí no se edita.
               </div>
-              }
-
+              @if (puedeCambiarPrecio()) {
               <div class="form-floating mb-1">
                 <input type="number" class="form-control text-end" formControlName="precio_venta" min="0" step="0.01"
                   [class.is-invalid]="esInvalido('precio_venta') || precioBajoCosto()" />
-                <label>Precio de venta (S/) *</label>
+                <label>Precio de venta (S/)</label>
               </div>
               <div class="small mb-3" [class.text-danger]="esInvalido('precio_venta') || precioBajoCosto()"
                 [class.text-muted]="!(esInvalido('precio_venta') || precioBajoCosto())">
                 @if (precioBajoCosto()) {
                 <i class="bi bi-exclamation-circle me-1"></i>No puede ser menor al costo promedio (S/ {{ precioCompraActual() | number:'1.2-2' }}).
-                } @else if (esInvalido('precio_venta')) {
-                <i class="bi bi-exclamation-circle me-1"></i>Ingrese un monto válido, con máximo 2 decimales.
-                } @else if (!puedeCambiarPrecio()) {
-                <i class="bi bi-lock me-1"></i>Solo el administrador del negocio fija el precio de venta.
+                } @else if (precioCompraActual() <= 0) {
+                <i class="bi bi-info-circle me-1"></i>Todavía no hay compra. Puede dejarlo en 0 hasta conocer el costo.
                 } @else {
-                <i class="bi bi-info-circle me-1"></i>Es lo que paga el cliente. Lo escribe el administrador y no puede ser menor de lo que costó comprarlo.
+                <i class="bi bi-info-circle me-1"></i>Es lo que paga el cliente. No puede ser menor de lo que costó comprarlo.
                 }
               </div>
+              }
+              }
 
               <div class="row g-2">
                 <div class="col-4">

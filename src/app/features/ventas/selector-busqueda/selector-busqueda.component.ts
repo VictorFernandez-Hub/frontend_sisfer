@@ -34,6 +34,8 @@ export class SelectorBusquedaComponent {
   etiqueta = input<string>('');
   idCampo = input<string>('');
   invalido = input<boolean>(false);
+  // El producto no abre el catálogo al hacer clic: la lista sale solo cuando se escribe.
+  abrirSoloAlEscribir = input(false);
 
   @ViewChild('campo') private campo?: ElementRef<HTMLInputElement>;
 
@@ -50,6 +52,7 @@ export class SelectorBusquedaComponent {
 
   filtradas = computed(() => {
     const buscado = this.escribiendo() ? normalizar(this.texto().trim()) : '';
+    if (this.abrirSoloAlEscribir() && !buscado) return [];
     const lista = !buscado ? this.opciones() : this.opciones().filter(o =>
       normalizar(`${o.texto} ${o.detalle ?? ''}`).includes(buscado));
     return lista.slice(0, MAX_RESULTADOS);
@@ -68,18 +71,26 @@ export class SelectorBusquedaComponent {
   }
 
   alEnfocar(evento: FocusEvent): void {
+    if (this.abrirSoloAlEscribir()) return;
     (evento.target as HTMLInputElement).select();
     this.abrir();
   }
 
   // Si el campo ya tenía el foco (por ejemplo, tras cerrar con Esc), el clic la vuelve a abrir
   alHacerClic(): void {
+    if (this.abrirSoloAlEscribir()) return;
     if (!this.abierta()) this.abrir();
   }
 
   alEscribir(evento: Event): void {
-    this.texto.set((evento.target as HTMLInputElement).value);
+    const escrito = (evento.target as HTMLInputElement).value;
+    this.texto.set(escrito);
     this.escribiendo.set(true);
+    if (this.abrirSoloAlEscribir() && !escrito.trim()) {
+      this.abierta.set(false);
+      this.activa.set(-1);
+      return;
+    }
     if (!this.abierta()) this.calcularDireccion();
     this.abierta.set(true);
     this.activa.set(this.siguienteHabilitada(-1, 1));
@@ -96,6 +107,7 @@ export class SelectorBusquedaComponent {
       case 'ArrowUp': {
         evento.preventDefault();
         if (!this.abierta()) {
+          if (this.abrirSoloAlEscribir() && !this.texto().trim()) return;
           this.abrir();
           return;
         }

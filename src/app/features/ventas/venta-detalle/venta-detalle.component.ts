@@ -24,6 +24,8 @@ export class VentaDetalleComponent {
   tiposComp = input.required<OpcionVenta[]>();
   puedeRegistrar = input<boolean>(false);
   esAdminNegocio = input<boolean>(false);
+  esVendedor = input<boolean>(false);
+  cuenta = input<string | null>(null);
 
   cerrar = output<void>();
   editar = output<VentaDetalle>();
@@ -42,9 +44,12 @@ export class VentaDetalleComponent {
   tienePdf = computed(() => !!this.venta().comprobante || this.venta().estado === 'BORRADOR');
 
   puedeAnular = computed(() => {
-    if (!this.puedeRegistrar()) return false;
-    if (this.venta().estado === 'BORRADOR') return true;
-    return this.venta().estado === 'CONFIRMADA' && this.esAdminNegocio();
+    const d = this.venta();
+    if (!this.puedeRegistrar() || d.estado === 'ANULADA') return false;
+    if (d.estado === 'BORRADOR') return true;
+    if (d.estado !== 'CONFIRMADA') return false;
+    if (this.esAdminNegocio()) return true;
+    return this.esVendedor() && d.usuario === this.cuenta();
   });
 
   constructor() {

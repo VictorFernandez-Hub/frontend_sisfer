@@ -54,7 +54,8 @@
         <div class="linea-producto">
           <span class="etiqueta-movil">Producto *</span>
           <app-selector-busqueda [etiqueta]="'Producto de la línea ' + (i + 1)"
-            placeholder="Buscar por código o nombre..." textoBloqueado="Ya está en la venta"
+            placeholder="Escriba el código o el nombre..." textoBloqueado="Ya está en la venta"
+            [abrirSoloAlEscribir]="true"
             [opciones]="opcionesProducto()" [bloqueados]="ocupados()" [valor]="l.idProducto"
             [invalido]="(mostrarErrores() && !l.idProducto) || noDisponible(l)"
             (valorChange)="alElegirProducto(l, $event); campoCantidad.focus(); campoCantidad.select()">
@@ -91,9 +92,10 @@
             <input type="number" min="0.01" step="0.01" class="form-control text-end px-2" [(ngModel)]="l.precioUnit"
               [attr.aria-label]="'Precio de la línea ' + (i + 1)">
             } @else {
-            <input type="text" class="form-control text-end px-2 bg-light" readonly tabindex="-1"
+            <input type="text" class="form-control text-end px-2 bg-light precio-fijo" readonly tabindex="-1"
+              (mousedown)="$event.preventDefault()"
               [value]="l.precioUnit | number:'1.2-2'" [attr.aria-label]="'Precio de la línea ' + (i + 1)"
-              [title]="esAdminNegocio() ? 'Use el candado para cambiar el precio' : 'Precio de lista. Solo el administrador del negocio puede cambiarlo'">
+              title="Precio de lista. No se edita desde aquí.">
             }
             @if (esAdminNegocio()) {
             <button type="button" class="btn btn-outline-secondary px-2" [disabled]="!l.idProducto"
@@ -270,10 +272,6 @@
   <div class="d-flex flex-wrap justify-content-end gap-2">
     <button type="button" class="btn btn-venta cancelar" [disabled]="guardando()"
       (click)="cancelar.emit()">Cancelar</button>
-    <button type="button" class="btn btn-venta borrador" [disabled]="guardando()"
-      title="Guarda la venta sin descontar el stock" (click)="guardarBorrador()">
-      Guardar
-    </button>
     @if (esTarjeta()) {
     <button type="button" class="btn btn-success" [disabled]="guardando()" (click)="iniciarPos()">Cobrar con
       tarjeta</button>

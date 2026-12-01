@@ -60,7 +60,7 @@
         </li>
         }
 
-        @if (tieneRol(ROLES_PRODUCTOS) || tieneModulo('PRODUCTOS')) {
+        @if (!esVendedorDeMostrador() && (tieneRol(ROLES_PRODUCTOS) || tieneModulo('PRODUCTOS'))) {
         <li class="nav-item">
           <a class="nav-link px-2 py-1" style="font-size: 0.83rem;" routerLink="/productos"
             routerLinkActive="active">PRODUCTOS</a>
@@ -74,7 +74,7 @@
         </li>
         }
 
-        @if (tieneRol(ROLES_INVENTARIO) || tieneModulo('INVENTARIO')) {
+        @if (!esVendedorDeMostrador() && (tieneRol(ROLES_INVENTARIO) || tieneModulo('INVENTARIO'))) {
         <li class="nav-item">
           <a class="nav-link px-2 py-1" style="font-size: 0.83rem;" routerLink="/inventario"
             routerLinkActive="active">INVENTARIO</a>

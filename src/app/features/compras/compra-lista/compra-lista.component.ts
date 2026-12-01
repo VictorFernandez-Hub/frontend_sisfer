@@ -45,6 +45,10 @@ export class CompraListaComponent implements OnInit {
   readonly puedeGestionar = this.authService.tieneRol([
     'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO', 'MOD_COMPRAS'
   ]);
+  // El almacén registra la compra. Anular un borrador viejo queda para el administrador del negocio.
+  readonly puedeAnular = this.authService.tieneRol([
+    'ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO'
+  ]);
 
   compras = signal<CompraResumen[]>([]);
   proveedores = signal<Proveedor[]>([]);
@@ -217,19 +221,18 @@ export class CompraListaComponent implements OnInit {
   }
 
   filtrarProveedores(): Proveedor[] {
-    const lista = this.proveedores();
-    const q = this.busquedaProveedor.trim().toLowerCase();
-    if (!q || this.idProveedor !== null) return lista.slice(0, 25);
-    return lista.filter(p =>
-      (p.razon_social ?? '').toLowerCase().includes(q) ||
-      (p.num_doc ?? '').toLowerCase().includes(q)
+    const digitos = this.busquedaProveedor.replace(/\D/g, '');
+    if (!digitos || this.idProveedor !== null) return [];
+    return this.proveedores().filter(p =>
+      p.tipo_doc === 'RUC' && (p.num_doc ?? '').includes(digitos)
     ).slice(0, 25);
   }
 
   onBuscarProveedorChange(valor: string): void {
-    this.busquedaProveedor = valor;
+    const digitos = valor.replace(/\D/g, '').slice(0, 11);
+    this.busquedaProveedor = digitos;
     this.idProveedor = null;
-    this.menuProveedorAbierto = true;
+    this.menuProveedorAbierto = digitos.length > 0;
     this.indiceProveedorActivo = 0;
   }
 
@@ -289,7 +292,7 @@ export class CompraListaComponent implements OnInit {
   filtrarProductos(texto: string, linea?: LineaForm): Producto[] {
     const lista = this.productos();
     const q = (texto ?? '').trim().toLowerCase();
-    if (!q || (linea && linea.idProducto !== null)) return lista.slice(0, 25);
+    if (!q || (linea && linea.idProducto !== null)) return [];
     return lista.filter(p =>
       (p.codigo ?? '').toLowerCase().includes(q) ||
       (p.nombre ?? '').toLowerCase().includes(q)
@@ -300,7 +303,7 @@ export class CompraListaComponent implements OnInit {
     linea.busquedaProducto = valor;
     linea.idProducto = null;
     linea.avisoFlotante = '';
-    linea.menuProductoAbierto = true;
+    linea.menuProductoAbierto = valor.trim().length > 0;
     linea.indiceProductoActivo = 0;
   }
 
@@ -445,6 +448,10 @@ export class CompraListaComponent implements OnInit {
     this.fecCompra = this.hoy();
     this.tipoDoc = 'FACTURA';
     this.numDoc = '';
+    this.compraService.siguienteFactura().subscribe({
+      next: (r) => { if (this.mostrandoForm()) this.numDoc = r.numero; },
+      error: () => { /* si no llega el número, se puede escribir a mano */ }
+    });
     this.observacion = '';
     this.lineas = [this.crearLineaVacia()];
     this.formError.set('');
@@ -529,8 +536,8 @@ export class CompraListaComponent implements OnInit {
         this.formError.set('La cantidad debe ser mayor a 0.');
         return;
       }
-      if (Number(l.costoUnit) < 0 || l.costoUnit === null) {
-        this.formError.set('El costo no puede ser negativo.');
+      if (!(Number(l.costoUnit) > 0)) {
+        this.formError.set('El costo con IGV debe ser mayor a 0. Ese costo es el de la factura.');
         return;
       }
       if (ids.has(Number(l.idProducto))) {
@@ -562,11 +569,23 @@ export class CompraListaComponent implements OnInit {
     this.guardando.set(true);
     this.compraService.registrar(datos).subscribe({
       next: (creada) => {
-        this.guardando.set(false);
-        this.mostrandoForm.set(false);
-        this.notificacion.mostrar(`Compra ${creada.numero} guardada en borrador. Falta confirmarla para que entre al stock.`, 'success');
-        this.cargarCompras();
-        this.detalle.set(creada);
+        this.compraService.confirmar(creada.idCompra).subscribe({
+          next: (confirmada) => {
+            this.guardando.set(false);
+            this.mostrandoForm.set(false);
+            this.detalle.set(null);
+            this.notificacion.mostrar(
+              `Compra ${confirmada.numero} confirmada. El stock entró y el proveedor quedó en el producto. El administrador del negocio ya puede poner el precio de venta.`,
+              'success');
+            this.cargarCompras();
+          },
+          error: (err: HttpErrorResponse) => {
+            this.guardando.set(false);
+            this.mostrandoForm.set(false);
+            this.notificacion.mostrar(extraerMensajeError(err, 'La compra quedó registrada, pero no se pudo confirmar. Ábrala en Ver detalle.'), 'error');
+            this.cargarCompras();
+          }
+        });
       },
       error: (err: HttpErrorResponse) => {
         this.guardando.set(false);

@@ -5,7 +5,7 @@
     [attr.aria-activedescendant]="abierta() && activa() >= 0 ? idLista + '-' + activa() : null"
     [placeholder]="placeholder()" [value]="textoVisible()" (focus)="alEnfocar($event)" (click)="alHacerClic()" (input)="alEscribir($event)"
     (keydown)="alTeclear($event)" (blur)="alSalir()">
-  @if (!invalido()) {
+  @if (!invalido() && !abrirSoloAlEscribir()) {
   <i class="bi bi-chevron-down selector-icono" aria-hidden="true"></i>
   }
 
