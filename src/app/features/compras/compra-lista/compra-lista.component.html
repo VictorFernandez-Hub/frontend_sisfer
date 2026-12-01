@@ -37,14 +37,39 @@
     <div class="modal-body">
       <h6 class="text-secondary">1. Proveedor y documento</h6>
       <div class="row g-3 mb-3">
-        <div class="col-12 col-md-5">
+        <div class="col-12 col-md-5 position-relative">
           <label for="compProveedor" class="form-label small mb-1">Proveedor *</label>
-          <select id="compProveedor" class="form-select form-select-sm" [(ngModel)]="idProveedor">
-            <option [ngValue]="null">Seleccione un proveedor</option>
-            @for (p of proveedores(); track p.id_proveedor) {
-            <option [ngValue]="p.id_proveedor">{{ p.razon_social }} ({{ p.num_doc }})</option>
+          <div class="input-group input-group-sm">
+            <input id="compProveedor" type="text" class="form-control form-control-sm" autocomplete="off"
+              placeholder="Escriba razón social o RUC/DNI..."
+              [ngModel]="busquedaProveedor" (ngModelChange)="onBuscarProveedorChange($event)"
+              (keydown)="onKeyDownProveedor($event)"
+              (focus)="menuProveedorAbierto = true; indiceProveedorActivo = 0"
+              (blur)="cerrarMenuProveedorConRetraso()">
+            @if (busquedaProveedor) {
+            <button type="button" class="btn btn-outline-secondary" (mousedown)="$event.preventDefault(); limpiarProveedor()"
+              aria-label="Limpiar proveedor">
+              <i class="bi bi-x" aria-hidden="true"></i>
+            </button>
             }
-          </select>
+          </div>
+          @if (menuProveedorAbierto) {
+          <div class="list-group position-absolute w-100 shadow-sm mt-1" style="z-index: 1060; max-height: 210px; overflow-y: auto;">
+            @for (p of filtrarProveedores(); track p.id_proveedor; let i = $index) {
+            <button type="button" class="list-group-item list-group-item-action py-1 px-2 small"
+              [class.active]="i === indiceProveedorActivo"
+              (mouseenter)="indiceProveedorActivo = i"
+              (mousedown)="$event.preventDefault(); seleccionarProveedor(p)">
+              <span class="fw-semibold">{{ p.razon_social }}</span>
+              @if (p.num_doc) {
+              <span [class.text-white-50]="i === indiceProveedorActivo" [class.text-secondary]="i !== indiceProveedorActivo"> ({{ p.num_doc }})</span>
+              }
+            </button>
+            } @empty {
+            <div class="list-group-item py-2 px-2 small text-secondary">No se encontraron proveedores</div>
+            }
+          </div>
+          }
         </div>
         <div class="col-6 col-md-2">
           <label for="compFecha" class="form-label small mb-1">Fecha de la factura *</label>
@@ -66,7 +91,7 @@
       </div>
 
       <h6 class="text-secondary">2. Productos</h6>
-      <div class="table-responsive mb-2">
+      <div class="table-responsive mb-2" style="overflow: visible;">
         <table class="table table-sm align-middle mb-0">
           <thead class="table-light text-uppercase fs-7 text-secondary">
             <tr>
@@ -80,14 +105,43 @@
           <tbody>
             @for (l of lineas; track $index) {
             <tr>
-              <td class="select-producto">
-                <select class="form-select form-select-sm" [(ngModel)]="l.idProducto"
-                  (ngModelChange)="alElegirProducto(l)" [attr.aria-label]="'Producto de la línea ' + ($index + 1)">
-                  <option [ngValue]="null">Seleccione un producto</option>
-                  @for (p of productos(); track p.id_producto) {
-                  <option [ngValue]="p.id_producto">{{ nombreProducto(p) }}</option>
+              <td class="select-producto position-relative">
+                @if (l.avisoFlotante) {
+                <div class="position-absolute start-0 bottom-100 mb-1 px-2 py-1 rounded bg-dark text-white small shadow"
+                  style="z-index: 1070; white-space: nowrap;" role="status">
+                  <i class="bi bi-info-circle-fill text-warning me-1" aria-hidden="true"></i>
+                  <span>{{ l.avisoFlotante }}</span>
+                </div>
+                }
+                <div class="input-group input-group-sm">
+                  <input type="text" class="form-control form-control-sm" autocomplete="off"
+                    placeholder="Escriba código o nombre del producto..."
+                    [ngModel]="l.busquedaProducto" (ngModelChange)="onBuscarProductoChange(l, $event)"
+                    (keydown)="onKeyDownProducto($event, l)"
+                    (focus)="l.menuProductoAbierto = true; l.indiceProductoActivo = 0"
+                    (blur)="cerrarMenuProductoConRetraso(l)"
+                    [attr.aria-label]="'Producto de la línea ' + ($index + 1)">
+                  @if (l.busquedaProducto) {
+                  <button type="button" class="btn btn-outline-secondary"
+                    (mousedown)="$event.preventDefault(); limpiarProducto(l)" aria-label="Limpiar producto">
+                    <i class="bi bi-x" aria-hidden="true"></i>
+                  </button>
                   }
-                </select>
+                </div>
+                @if (l.menuProductoAbierto) {
+                <div class="list-group position-absolute w-100 shadow-sm mt-1" style="z-index: 1060; max-height: 210px; overflow-y: auto;">
+                  @for (p of filtrarProductos(l.busquedaProducto, l); track p.codigo; let i = $index) {
+                  <button type="button" class="list-group-item list-group-item-action py-1 px-2 small"
+                    [class.active]="i === l.indiceProductoActivo"
+                    (mouseenter)="l.indiceProductoActivo = i"
+                    (mousedown)="$event.preventDefault(); seleccionarProducto(l, p)">
+                    {{ nombreProducto(p) }}
+                  </button>
+                  } @empty {
+                  <div class="list-group-item py-2 px-2 small text-secondary">No se encontraron productos</div>
+                  }
+                </div>
+                }
               </td>
               <td style="width: 130px">
                 <input type="number" min="0.001" step="any" class="form-control form-control-sm text-end"
@@ -142,7 +196,7 @@
         <button type="button" class="btn btn-light" (click)="cancelarForm()" [disabled]="guardando()">Cancelar</button>
         <button type="button" class="btn btn-primary" (click)="guardarBorrador()" [disabled]="guardando()">
           @if (guardando()) { <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span> }
-          Guardar en borrador
+          Guardar
         </button>
       </div>
       <p class="small text-secondary mt-2 mb-0">
