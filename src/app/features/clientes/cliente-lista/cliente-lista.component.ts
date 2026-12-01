@@ -6,6 +6,7 @@ import { ClienteService } from '../servicios/cliente.service';
 import { AuthService } from '@core/services/auth.service';
 import { ClienteFormComponent } from '../cliente-form/cliente-form.component';
 import { NotificationService } from '../../../core/services/notification.service';
+import { enmascararNombre } from '../../../shared/utils/privacidad.util';
 
 @Component({
   selector: 'app-cliente-list',
@@ -18,6 +19,10 @@ export class ClienteListaComponent implements OnInit {
   private clienteService = inject(ClienteService);
   private auth = inject(AuthService);
   private notificationService = inject(NotificationService);
+
+  nombreVisible(cliente: Cliente): string {
+    return cliente.tipo_doc === 'DNI' ? enmascararNombre(cliente.nombres) : cliente.nombres;
+  }
 
   puedeModificar(): boolean {
     return this.auth.tieneRol([
@@ -160,14 +165,6 @@ guardarCliente(valoresForm: Cliente): void {
           this.notificationService.mensaje.set('No se pudo eliminar el cliente.');
         }
       });
-    }
-  }
-
-  private cerrарModal(): void {
-    const modalElement = document.getElementById('modalRegistroCli');
-    if (modalElement) {
-      const modalInstance = (window as any).bootstrap?.Modal?.getInstance(modalElement);
-      modalInstance?.hide();
     }
   }
 
