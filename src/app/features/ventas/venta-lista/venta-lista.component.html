@@ -28,8 +28,10 @@
         @if (caja()) { <span class="punto-abierta" title="Caja abierta"></span> }
       </button>
       }
+      @if (!esSoloVendedor) {
       <button type="button" role="tab" [class.activa]="pestana() === 'cajas'" [attr.aria-selected]="pestana() === 'cajas'"
         (click)="elegirPestana('cajas')">Historial de cajas</button>
+      }
     </nav>
     @if (pestana() === 'ventas') {
     <div class="d-flex gap-2">
@@ -50,7 +52,7 @@
   </header>
 
   @if (pestana() === 'caja') {
-  <app-caja vistaInicial="turno" (abrio)="alAbrirCaja()" (irAVentas)="elegirPestana('ventas')"></app-caja>
+  <app-caja vistaInicial="turno" (abrio)="alAbrirCaja()" (irAVentas)="venderDesdeCaja()"></app-caja>
   } @else if (pestana() === 'cajas') {
   <app-caja vistaInicial="historial"></app-caja>
   } @else {
@@ -66,7 +68,7 @@
       Su caja {{ c.numero }} está abierta desde el {{ c.fecApertura | date:'dd/MM/yyyy' }}. Ciérrela y abra una nueva para cobrar hoy.
       } @else {
       Caja <strong>{{ c.numero }}</strong> abierta desde las {{ c.fecApertura | date:'HH:mm' }}.
-      Efectivo esperado: <strong>S/ {{ c.efectivoEsperado | number:'1.2-2' }}</strong>
+      En el cajón: <strong>S/ {{ (c.montoApertura + c.ventasEfectivo) | number:'1.2-2' }}</strong>
       }
     </span>
     <button type="button" class="btn btn-sm btn-light border" (click)="elegirPestana('caja')">Ver mi caja</button>
@@ -74,12 +76,15 @@
   } @else {
   <div class="alert alert-warning py-2 d-flex flex-wrap align-items-center gap-2 mb-3">
     <i class="bi bi-lock-fill" aria-hidden="true"></i>
-    <span class="me-auto">No tiene una caja abierta. Puede preparar proformas, pero para cobrar debe abrir su caja.</span>
+    <span class="me-auto">No tiene una caja abierta. Ábrala para poder cobrar.</span>
     <button type="button" class="btn btn-sm btn-warning fw-semibold" (click)="elegirPestana('caja')">Abrir caja</button>
   </div>
   }
   }
 
+  @if (esSoloVendedor) {
+  <p class="text-secondary small mb-2">Estas son sus ventas. Use los recuadros o las fechas para ver las cobradas, las anuladas o las de otro día.</p>
+  }
   <!-- ===================== RESUMEN: Confirmadas, En borrador y Anuladas filtran la tabla ===================== -->
   <div class="row g-3 mb-3">
     <div class="col-12 col-lg-3">
@@ -157,6 +162,20 @@
         [attr.aria-pressed]="esHoy()" [disabled]="cargando()" (click)="verHoy()">Hoy</button>
       <button type="button" class="btn btn-sm btn-light border" [disabled]="cargando() || (!desde && !hasta)"
         (click)="limpiarFechas()">Quitar fechas</button>
+      <div class="d-flex flex-wrap gap-1 ms-lg-2" role="group" aria-label="Filtrar por medio de pago">
+        @for (f of filtrosPago; track f.id) {
+        <button type="button" class="btn btn-sm"
+          [ngClass]="filtroPago() === f.id ? 'btn-primary' : 'btn-outline-secondary'"
+          [attr.aria-pressed]="filtroPago() === f.id" (click)="elegirPago(f.id)">{{ f.etiqueta }}</button>
+        }
+      </div>
+      <div class="d-flex flex-wrap gap-1" role="group" aria-label="Filtrar por documento del cliente">
+        @for (f of filtrosDoc; track f.id) {
+        <button type="button" class="btn btn-sm"
+          [ngClass]="filtroDoc() === f.id ? 'btn-primary' : 'btn-outline-secondary'"
+          [attr.aria-pressed]="filtroDoc() === f.id" (click)="elegirDoc(f.id)">{{ f.etiqueta }}</button>
+        }
+      </div>
       <span class="small ms-auto" [ngClass]="errorFechas() ? 'text-danger' : 'text-secondary'" aria-live="polite">
         @if (errorFechas()) {
         {{ errorFechas() }}
@@ -218,7 +237,10 @@
               {{ v.docCliente.startsWith('DNI') ? nombreProtegido(v.cliente) : v.cliente }}
               <div class="small text-secondary">{{ v.docCliente }}</div>
             </td>
-            <td class="font-monospace small">{{ v.comprobante || '-' }}</td>
+            <td>
+              <div class="fw-semibold">{{ tipoComprobante(v) }}</div>
+              <div class="font-monospace small text-secondary">{{ v.comprobante || 'Aún no emitido' }}</div>
+            </td>
             <td class="text-secondary text-truncate">{{ v.metodo }}</td>
             <td class="text-end fw-semibold">S/ {{ v.totTotal | number:'1.2-2' }}</td>
             <td class="ps-3"><span class="badge py-1 px-2" [ngClass]="claseEstado(v.estado)">{{ v.estado }}</span></td>
@@ -270,7 +292,8 @@
         (cobrada)="alCobrar($event)" (cancelar)="cancelarFormulario()" (clienteCreado)="recargarClientesVenta()"></app-venta-form>
       } @else if (vista() === 'detalle' && ventaActual(); as d) {
       <app-venta-detalle [venta]="d" [tiposComp]="tiposComp()" [puedeRegistrar]="puedeRegistrar"
-        [esAdminNegocio]="esAdminNegocio" (cerrar)="cerrarVentana()" (editar)="editarBorrador($event)"
+        [esAdminNegocio]="esAdminNegocio" [esVendedor]="esSoloVendedor" [cuenta]="cuenta()"
+        (cerrar)="cerrarVentana()" (editar)="editarBorrador($event)"
         (confirmada)="alCobrar($event)" (anulada)="alAnular($event)"></app-venta-detalle>
       }
     </div>

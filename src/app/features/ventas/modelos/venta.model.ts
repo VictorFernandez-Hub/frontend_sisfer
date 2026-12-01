@@ -64,6 +64,7 @@ export interface VentaRequest {
   idMetodo: number;
   observacion: string;
   codigoOperacion: string;
+  montoRecibido: number | null;
   lineas: { idProducto: number; cantidad: number; precioUnit: number | null }[];
 }
 

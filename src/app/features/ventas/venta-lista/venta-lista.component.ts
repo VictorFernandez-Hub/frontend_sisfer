@@ -32,6 +32,8 @@ import { VentaFormComponent } from '../venta-form/venta-form.component';
 import { ROLES_ADMIN_NEGOCIO, ROLES_CONSULTAR, ROLES_REGISTRAR, claseEstado } from '../venta-reglas';
 
 type FiltroEstado = 'TODOS' | EstadoVenta;
+type FiltroPago = 'TODOS' | 'EFECTIVO' | 'BILLETERA' | 'TRANSFERENCIA' | 'TARJETA';
+type FiltroDoc = 'TODOS' | 'DNI' | 'RUC';
 type VistaVentana = 'form' | 'detalle' | null;
 
 @Component({
@@ -58,6 +60,10 @@ export class VentaListaComponent implements OnInit, AfterViewInit, OnDestroy {
   readonly puedeConsultar = this.authService.tieneRol(ROLES_CONSULTAR);
   readonly puedeRegistrar = this.authService.tieneRol(ROLES_REGISTRAR);
   readonly esAdminNegocio = this.authService.tieneRol(ROLES_ADMIN_NEGOCIO);
+  // El vendedor trabaja en su caja. No ve el historial de todas las cajas ni las ventas de los demás.
+  readonly cuenta = this.authService.usuarioActual;
+  readonly esSoloVendedor = this.authService.tieneRol(['VENDEDOR', 'ROLE_VENDEDOR'])
+    && !this.authService.tieneRol(['ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'GERENTE', 'ROLE_GERENTE']);
 
   readonly claseEstado = claseEstado;
 
@@ -69,7 +75,8 @@ export class VentaListaComponent implements OnInit, AfterViewInit, OnDestroy {
   // El vendedor empieza en "Mi caja" y solo pasa a vender cuando la abrió.
   pestana = signal<'ventas' | 'caja' | 'cajas'>(
     this.puedeRegistrar && !this.esAdminNegocio && !this.caja() ? 'caja' : 'ventas');
-  ventasBloqueadas = computed(() => this.puedeRegistrar && !this.esAdminNegocio && !this.caja());
+  ventasBloqueadas = computed(() =>
+    this.puedeRegistrar && !this.esAdminNegocio && (!this.caja() || !!this.caja()?.deOtroDia));
 
   ventas = signal<VentaResumen[]>([]);
   clientes = signal<Cliente[]>([]);
@@ -81,6 +88,19 @@ export class VentaListaComponent implements OnInit, AfterViewInit, OnDestroy {
   errorFechas = signal<string>('');
   termino = signal<string>('');
   filtroEstado = signal<FiltroEstado>('TODOS');
+  filtroPago = signal<FiltroPago>('TODOS');
+  readonly filtrosPago: { id: FiltroPago; etiqueta: string }[] = [
+    { id: 'TODOS', etiqueta: 'Todos los pagos' },
+    { id: 'EFECTIVO', etiqueta: 'Efectivo' },
+    { id: 'BILLETERA', etiqueta: 'Yape / Plin' },
+    { id: 'TRANSFERENCIA', etiqueta: 'Transferencia' },
+    { id: 'TARJETA', etiqueta: 'Tarjeta' }
+  ];
+  filtroDoc = signal<FiltroDoc>('TODOS');
+  readonly filtrosDoc: { id: FiltroDoc; etiqueta: string }[] = [
+    { id: 'DNI', etiqueta: 'DNI' },
+    { id: 'RUC', etiqueta: 'RUC' }
+  ];
   descargandoId = signal<number | null>(null);
 
   // Rango de fechas del listado (vacío = últimas ventas)
@@ -92,14 +112,19 @@ export class VentaListaComponent implements OnInit, AfterViewInit, OnDestroy {
   ventaActual = signal<VentaDetalle | null>(null);
 
   @ViewChild('ventanaVenta') private ventanaVenta?: ElementRef<HTMLElement>;
-  @ViewChild(VentaFormComponent) private formulario?: VentaFormComponent;
   private ventana: any = null;
   private readonly alOcultarVentana = () => {
     this.vista.set(null);
     this.ventaActual.set(null);
   };
-  // Bootstrap pone el foco en la ventana al terminar de abrirla; recién entonces se puede mover
-  private readonly alMostrarVentana = () => this.formulario?.enfocarPrimerProducto();
+  // Al abrir una venta nueva, ningún campo queda con el cursor.
+  private readonly alMostrarVentana = () => {
+    if (this.ventaActual()) return;
+    const activo = document.activeElement;
+    if (activo instanceof HTMLElement && this.ventanaVenta?.nativeElement.contains(activo)) {
+      activo.blur();
+    }
+  };
 
   catalogosListos = computed(() =>
     this.clientes().length > 0 && this.productos().length > 0 && this.metodos().length > 0 && this.tiposComp().length > 0);
@@ -131,6 +156,8 @@ export class VentaListaComponent implements OnInit, AfterViewInit, OnDestroy {
   ventasFiltradas = computed(() => {
     const t = this.termino().trim().toLowerCase();
     const estado = this.filtroEstado();
+    const pago = this.filtroPago();
+    const doc = this.filtroDoc();
     return this.ventas().filter(v => {
       const coincideTexto = !t ||
         v.numero.toLowerCase().includes(t) ||
@@ -138,7 +165,10 @@ export class VentaListaComponent implements OnInit, AfterViewInit, OnDestroy {
         (v.docCliente ?? '').toLowerCase().includes(t) ||
         (v.comprobante ?? '').toLowerCase().includes(t) ||
         (v.usuario ?? '').toLowerCase().includes(t);
-      return coincideTexto && (estado === 'TODOS' || v.estado === estado);
+      return coincideTexto
+        && (estado === 'TODOS' || v.estado === estado)
+        && this.coincidePago(v.metodo, pago)
+        && this.coincideDoc(v.docCliente, doc);
     });
   });
 
@@ -146,6 +176,10 @@ export class VentaListaComponent implements OnInit, AfterViewInit, OnDestroy {
     // Un rol sin acceso que escribe la dirección a mano no llega a pedir nada al backend
     if (!this.puedeConsultar) return;
 
+    if (this.esSoloVendedor) {
+      this.desde = this.hoy();
+      this.hasta = this.hoy();
+    }
     this.cargarVentas();
     this.ventaService
       .tiposComprobante()
@@ -266,9 +300,20 @@ export class VentaListaComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   elegirPestana(p: 'ventas' | 'caja' | 'cajas'): void {
+    if (p === 'cajas' && this.esSoloVendedor) return;
     if (p === 'ventas' && this.ventasBloqueadas()) return;
     this.pestana.set(p);
     if (p === 'ventas') this.cargarVentas();
+  }
+
+  // Desde Mi caja se abre directamente la ventana de la venta nueva.
+  venderDesdeCaja(): void {
+    if (this.ventasBloqueadas()) {
+      this.pestana.set('caja');
+      return;
+    }
+    this.elegirPestana('ventas');
+    setTimeout(() => this.nuevaVenta());
   }
 
   // Recién abierta la caja, el vendedor pasa directo a vender
@@ -285,6 +330,35 @@ export class VentaListaComponent implements OnInit, AfterViewInit, OnDestroy {
   // Si se vuelve a tocar el mismo filtro, se quita y vuelve a "todos"
   elegirFiltro(estado: FiltroEstado): void {
     this.filtroEstado.set(this.filtroEstado() === estado ? 'TODOS' : estado);
+  }
+
+  elegirPago(pago: FiltroPago): void {
+    this.filtroPago.set(this.filtroPago() === pago ? 'TODOS' : pago);
+  }
+
+  elegirDoc(doc: FiltroDoc): void {
+    this.filtroDoc.set(this.filtroDoc() === doc ? 'TODOS' : doc);
+  }
+
+  tipoComprobante(v: VentaResumen): string {
+    const numero = v.comprobante ?? '';
+    if (numero.startsWith('F')) return 'Factura';
+    if (numero.startsWith('B')) return 'Boleta';
+    return 'Sin comprobante';
+  }
+
+  private coincidePago(metodo: string, filtro: FiltroPago): boolean {
+    if (filtro === 'TODOS') return true;
+    const nombre = (metodo ?? '').toLowerCase();
+    if (filtro === 'EFECTIVO') return nombre.includes('efectivo');
+    if (filtro === 'BILLETERA') return nombre.includes('yape') || nombre.includes('plin');
+    if (filtro === 'TRANSFERENCIA') return nombre.includes('transfer');
+    return nombre.includes('tarjeta');
+  }
+
+  private coincideDoc(docCliente: string, filtro: FiltroDoc): boolean {
+    if (filtro === 'TODOS') return true;
+    return (docCliente ?? '').toUpperCase().startsWith(filtro);
   }
 
   esHoy(): boolean {

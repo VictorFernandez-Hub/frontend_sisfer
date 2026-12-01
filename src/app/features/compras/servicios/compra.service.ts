@@ -11,6 +11,10 @@ export class CompraService {
   private http = inject(HttpClient);
   private apiUrl = `${API_URL}/compras`;
 
+  siguienteFactura(): Observable<{ numero: string }> {
+    return this.http.get<{ numero: string }>(`${this.apiUrl}/siguiente-factura`, { withCredentials: true });
+  }
+
   listar(): Observable<CompraResumen[]> {
     return this.http.get<CompraResumen[]>(this.apiUrl, { withCredentials: true });
   }
