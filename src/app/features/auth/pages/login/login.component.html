@@ -1,7 +1,7 @@
 <div class="container d-flex justify-content-center align-items-center min-vh-100 py-3">
   <div class="d-flex flex-column flex-md-row shadow-sm p-4 backend-card" style="max-width: 700px; width: 100%; background-color: #f9f9f9;">
 
-    <!-- Sección del Logo y Título: Arriba en móvil (flex-column), al costado en escritorio (md) -->
+    <!-- Sección del Logo y Título -->
     <div class="d-flex flex-column align-items-center justify-content-center pb-3 pb-md-0 pe-md-4 border-bottom border-bottom-md-0 border-end-md border-end-custom mb-3 mb-md-0" style="width: 100%; max-width: md-250px;">
       <div class="logo-login mb-2">
         <img src="imagenes/logo.png" alt="Logo Ferretería" style="max-width: 110px; height: auto;" />
@@ -16,44 +16,108 @@
 
       @if (!mostrarRecuperar()) {
         @if (!pendiente2fa()) {
-          <h2 class="text-center mb-4 fw-semibold text-secondary">Iniciar Sesión</h2>
+          <h2 class="text-center mb-3 fw-semibold text-secondary">Iniciar Sesión</h2>
+
           @if (cuentaActivada) {
-          <div class="alert alert-success py-2 small">Tu cuenta ya está activa. Entra con tu usuario y la clave que acabas de crear.</div>
+            <div class="alert alert-success py-2 small mb-2">
+              Tu cuenta ya está activa. Entra con tu usuario y la clave que acabas de crear.
+            </div>
           }
 
+          <div class="mensaje-slot-alerta mb-2">
+            @if (errorLoginGeneral()) {
+              <div class="alert alert-danger py-2 small mb-0" role="alert">
+                <i class="bi bi-exclamation-triangle-fill me-1"></i>{{ errorLoginGeneral() }}
+              </div>
+            }
+          </div>
+
           <form [formGroup]="loginForm" (ngSubmit)="onSubmit()">
-            <div class="mb-3">
+            <div class="mb-2">
               <label for="cuenta" class="form-label fw-medium">Usuario / Cuenta</label>
-              <input id="cuenta" type="text" formControlName="cuenta" class="form-control" placeholder="Ej. edelfin" />
+              <div class="position-relative">
+                <input
+                  id="cuenta"
+                  type="text"
+                  formControlName="cuenta"
+                  class="form-control"
+                  [class.pe-5]="verificandoCuenta()"
+                  [class.is-invalid]="!!errorCuenta()"
+                  [class.is-valid]="cuentaValida() === true && !errorCuenta() && !verificandoCuenta()"
+                  placeholder="Ej. edelfin"
+                  autocomplete="username"
+                />
+
+                @if (verificandoCuenta()) {
+                  <span
+                    class="position-absolute top-50 end-0 translate-middle-y me-3 d-flex align-items-center text-secondary"
+                    aria-hidden="true"
+                  >
+                    <span class="spinner-border spinner-border-sm" role="status"></span>
+                  </span>
+                }
+              </div>
+
+              <div class="mensaje-slot mt-1">
+                @if (errorCuenta()) {
+                  <div class="text-danger small">
+                    <i class="bi bi-exclamation-circle me-1"></i>{{ errorCuenta() }}
+                  </div>
+                } @else if (cuentaValida() === true) {
+                  <div class="text-success small">
+                    <i class="bi bi-check-circle me-1"></i>Usuario válido.
+                  </div>
+                }
+              </div>
             </div>
 
-            <div class="mb-3">
+            <div class="mb-2">
               <label for="clave" class="form-label fw-medium">Contraseña</label>
-              <div class="input-group">
-                <input id="clave" [type]="hideLoginPassword() ? 'password' : 'text'" formControlName="clave"
-                  class="form-control border-end-0" placeholder="••••••••" />
-                <button type="button" class="btn btn-outline-secondary border-start-0"
-                  (click)="toggleLoginPasswordVisibility()">
+              <div class="position-relative">
+                <input
+                  id="clave"
+                  [type]="hideLoginPassword() ? 'password' : 'text'"
+                  formControlName="clave"
+                  class="form-control pe-5 input-con-ojo"
+                  [class.is-invalid]="!!errorClave()"
+                  placeholder="••••••••"
+                  autocomplete="current-password"
+                />
+                <button
+                  type="button"
+                  class="btn btn-ojo-interno position-absolute top-50 end-0 translate-middle-y me-2 d-flex align-items-center"
+                  (mousedown)="$event.preventDefault()"
+                  (click)="toggleLoginPasswordVisibility()"
+                  aria-label="Mostrar u ocultar contraseña"
+                >
                   <i class="bi" [ngClass]="hideLoginPassword() ? 'bi-eye' : 'bi-eye-slash'"></i>
                 </button>
+              </div>
+
+              <div class="mensaje-slot mt-1">
+                @if (errorClave()) {
+                  <div class="text-danger small">
+                    <i class="bi bi-exclamation-circle me-1"></i>{{ errorClave() }}
+                  </div>
+                }
               </div>
             </div>
 
             <div class="mb-3 form-check">
               <input type="checkbox" class="form-check-input" id="rememberMe" formControlName="rememberMe" />
-              <label class="form-check-label text-muted" for="rememberMe">Confiar en este equipo por 7 días</label>
+              <label class="form-check-label text-muted" for="rememberMe">Confiar en este equipo de lunes a sábado</label>
             </div>
 
             <button type="submit" class="btn btn-primary w-100 py-2 fw-medium" [disabled]="cargandoLogin()">
               @if (cargandoLogin()) {
                 <span class="spinner-border spinner-border-sm me-2"></span>Verificando...
               } @else {
-                Ingresar al Sistema
+                Ingresar
               }
             </button>
           </form>
 
-          <button type="button" class="btn btn-outline-secondary w-100 mt-3" (click)="mostrarRecuperar.set(true)">
+          <button type="button" class="btn btn-outline-secondary w-100 py-2 fw-medium mt-3" (click)="abrirRecuperarConCuenta()">
             ¿Olvidaste tu contraseña?
           </button>
         } @else {
@@ -62,17 +126,33 @@
             Enviamos un código de 6 dígitos a <strong>{{ correo2fa() }}</strong>.
           </div>
 
-          <div class="mb-3">
+          <div class="mb-2">
             <label for="codigo2fa" class="form-label fw-medium">Código de verificación</label>
-            <input id="codigo2fa" type="text" class="form-control text-center fs-5 letter-spacing-2"
-              maxlength="6" placeholder="000000" [(ngModel)]="codigo2fa" name="codigo2fa" />
+            <input
+              id="codigo2fa"
+              type="text"
+              class="form-control text-center fs-5 letter-spacing-2"
+              [class.is-invalid]="!!error2fa()"
+              maxlength="6"
+              placeholder="000000"
+              [(ngModel)]="codigo2fa"
+              name="codigo2fa"
+              (input)="error2fa.set('')"
+            />
+            <div class="mensaje-slot mt-1">
+              @if (error2fa()) {
+                <div class="text-danger small">
+                  <i class="bi bi-exclamation-circle me-1"></i>{{ error2fa() }}
+                </div>
+              }
+            </div>
           </div>
 
           <div class="mb-3 form-check">
             <input type="checkbox" class="form-check-input" id="confiarDispositivo2fa"
               [(ngModel)]="confiarDispositivo" name="confiarDispositivo" />
             <label class="form-check-label text-muted small" for="confiarDispositivo2fa">
-              No volver a pedir código en este equipo por 7 días
+              No volver a pedir código en este equipo de lunes a sábado
             </label>
           </div>
 
@@ -95,7 +175,7 @@
             }
           </p>
 
-          <button type="button" class="btn btn-outline-secondary w-100 mt-2" (click)="cancelar2fa()">
+          <button type="button" class="btn btn-outline-secondary w-100 py-2 fw-medium mt-2" (click)="cancelar2fa()">
             Volver / Cambiar usuario
           </button>
         }
@@ -104,8 +184,58 @@
         <h2 class="text-center mb-4 fw-semibold text-secondary">Recuperar contraseña</h2>
 
         @if (!correoEnviado()) {
-          <input class="form-control mb-3" placeholder="Correo" [(ngModel)]="correoRecuperar" name="correoRecuperar" />
-          <button type="button" class="btn btn-secondary w-100" (click)="enviarCodigo()" [disabled]="enviandoCodigo()">
+          <div class="mb-2">
+            <label for="identificadorRecuperar" class="form-label fw-medium">Usuario o correo registrado</label>
+            <input
+              id="identificadorRecuperar"
+              class="form-control"
+              [class.is-invalid]="!!errorRecuperarIdentificador()"
+              [class.is-valid]="!!correoRecordado() && !errorRecuperarIdentificador()"
+              placeholder="Ej. edelfin o correo@dominio.com"
+              [(ngModel)]="identificadorRecuperar"
+              name="identificadorRecuperar"
+              (input)="onCambioIdentificadorRecuperar()"
+            />
+
+            <div class="mensaje-slot-alerta mt-1">
+              @if (errorRecuperarIdentificador()) {
+                <div class="text-danger small">
+                  <i class="bi bi-exclamation-circle me-1"></i>{{ errorRecuperarIdentificador() }}
+                </div>
+              } @else if (correoRecordado()) {
+                <div class="text-success small mb-1">
+                  <i class="bi bi-check-circle me-1"></i>Usuario válido.
+                </div>
+                <div class="alert alert-info py-2 small mb-0">
+                  Correo asociado a <strong>{{ identificadorRecuperar.trim() }}</strong>:
+                  <strong>{{ correoRecordado() }}</strong>
+                </div>
+              } @else {
+                <div class="form-text mt-0">
+                  Ingresa tu usuario para ver tu correo parcial asociado o enviar el código directamente.
+                </div>
+              }
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <button
+              type="button"
+              class="btn btn-outline-secondary w-100 py-2 fw-medium"
+              (click)="recordarCorreoPorUsuario()"
+              [disabled]="consultandoCorreo() || !identificadorRecuperar.trim()"
+            >
+              @if (consultandoCorreo()) {
+                <span class="spinner-border spinner-border-sm me-2"></span>Consultando correo...
+              } @else {
+                Recordar correo
+              }
+            </button>
+          </div>
+
+          <button type="button" class="btn btn-secondary w-100 py-2 fw-medium"
+            (click)="enviarCodigo()"
+            [disabled]="enviandoCodigo() || !identificadorRecuperar.trim()">
             @if (enviandoCodigo()) {
               <span class="spinner-border spinner-border-sm me-2"></span>Enviando código...
             } @else {
@@ -115,84 +245,140 @@
         }
 
         @if (correoEnviado() && !codigoValido()) {
-          <div class="alert alert-success text-center">Se envió un código a {{ correoRecuperar }}.</div>
-          <input class="form-control mb-2" placeholder="Código de 6 dígitos" [(ngModel)]="codigoIngresado" name="codigoIngresado" maxlength="6" />
-          <button type="button" class="btn btn-primary w-100" (click)="validarCodigo()">Validar código</button>
-          <p class="text-center text-muted mt-2">
+          <div class="alert alert-success text-center small">
+            Se envió un código a <strong>{{ destinoCodigo() }}</strong>.
+          </div>
+          <input
+            class="form-control"
+            [class.is-invalid]="!!errorRecuperarCodigo()"
+            placeholder="Código de 6 dígitos"
+            [(ngModel)]="codigoIngresado"
+            name="codigoIngresado"
+            maxlength="6"
+            (input)="errorRecuperarCodigo.set('')"
+          />
+          <div class="mensaje-slot mt-1 mb-1">
+            @if (errorRecuperarCodigo()) {
+              <div class="text-danger small">
+                <i class="bi bi-exclamation-circle me-1"></i>{{ errorRecuperarCodigo() }}
+              </div>
+            }
+          </div>
+          <button type="button" class="btn btn-primary w-100 py-2 fw-medium" (click)="validarCodigo()">
+            Validar código
+          </button>
+          <p class="text-center text-muted mt-2 small">
             @if (segundosRestantes() > 0) {
               Puede pedir otro código en {{ segundosRestantes() }} segundos.
             } @else {
-              <button type="button" class="btn btn-link" (click)="correoEnviado.set(false)">Pedir nuevo código</button>
+              <button type="button" class="btn btn-link btn-sm p-0" (click)="correoEnviado.set(false)">
+                Pedir nuevo código
+              </button>
             }
           </p>
         }
 
-        @if (codigoValido()) {
-          <p class="text-success text-center">Código correcto. Cree su nueva clave.</p>
-          <div class="input-group mb-2">
-            <input class="form-control border-end-0" [type]="hideRecoveryPassword() ? 'password' : 'text'"
-              placeholder="Clave nueva" [(ngModel)]="claveNueva" name="claveNueva"
-              (focus)="activarReglasRecuperar()" (blur)="ocultarReglasRecuperar()" />
-            <button type="button" class="btn btn-outline-secondary border-start-0" (click)="toggleRecoveryPasswordVisibility()">
-              <i class="bi" [ngClass]="hideRecoveryPassword() ? 'bi-eye' : 'bi-eye-slash'"></i>
-            </button>
-          </div>
-          @if (mostrarReglasRecuperar()) {
-            <ul class="list-unstyled small mb-2">
-              <li [class.text-success]="tieneMinimo(claveNueva)" [class.text-danger]="!tieneMinimo(claveNueva)">Mínimo 8 caracteres</li>
-              <li [class.text-success]="tieneMayuscula(claveNueva)" [class.text-danger]="!tieneMayuscula(claveNueva)">Una mayúscula</li>
-              <li [class.text-success]="tieneNumero(claveNueva)" [class.text-danger]="!tieneNumero(claveNueva)">Un número</li>
-              <li [class.text-success]="tieneSimbolo(claveNueva)" [class.text-danger]="!tieneSimbolo(claveNueva)">Un símbolo</li>
-            </ul>
-          }
-          <div class="input-group mb-2">
-            <input class="form-control border-end-0" [type]="hideRecoveryPassword() ? 'password' : 'text'"
-              placeholder="Confirmar clave" [(ngModel)]="confirmarClaveNueva" name="confirmarClaveNueva"
-              (focus)="activarReglasRecuperar()" (blur)="ocultarReglasRecuperar()" />
-            <button type="button" class="btn btn-outline-secondary border-start-0" (click)="toggleRecoveryPasswordVisibility()">
-              <i class="bi" [ngClass]="hideRecoveryPassword() ? 'bi-eye' : 'bi-eye-slash'"></i>
-            </button>
-          </div>
-          @if (mostrarReglasRecuperar()) {
-            <ul class="list-unstyled small mb-2">
-              <li [class.text-success]="tieneMinimo(confirmarClaveNueva)" [class.text-danger]="!tieneMinimo(confirmarClaveNueva)">Mínimo 8 caracteres</li>
-              <li [class.text-success]="tieneMayuscula(confirmarClaveNueva)" [class.text-danger]="!tieneMayuscula(confirmarClaveNueva)">Una mayúscula</li>
-              <li [class.text-success]="tieneNumero(confirmarClaveNueva)" [class.text-danger]="!tieneNumero(confirmarClaveNueva)">Un número</li>
-              <li [class.text-success]="tieneSimbolo(confirmarClaveNueva)" [class.text-danger]="!tieneSimbolo(confirmarClaveNueva)">Un símbolo</li>
-            </ul>
-          }
-          <button class="btn btn-secondary w-100" type="button" (click)="recuperarClave()">Guardar clave nueva</button>
-        }
+        @if (codigoValido() && !exitoRecuperar()) {
+          <p class="text-success text-center small">Código correcto. Cree su nueva clave.</p>
 
-        @if (mensajeRecuperar()) {
-          <div class="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center"
-            style="background: rgba(0,0,0,.35); z-index: 2000;">
-            <div class="bg-white rounded shadow p-4 text-center" style="min-width: 300px;">
-              <div class="fw-bold mb-2"
-                [class.text-success]="mensajeRecuperar().includes('cambio de clave')"
-                [class.text-danger]="!mensajeRecuperar().includes('cambio de clave')">
-                {{ mensajeRecuperar().includes('cambio de clave') ? 'Listo' : 'Atención' }}
-              </div>
-              <div class="mb-3">{{ mensajeRecuperar() }}</div>
-              <button type="button" class="btn btn-primary" (click)="cerrarAvisoRecuperar()">Aceptar</button>
+          <div class="mb-2">
+            <div class="position-relative">
+              <input
+                class="form-control pe-5 input-con-ojo"
+                [class.is-invalid]="!!errorRecuperarClave()"
+                [type]="hideRecoveryPassword() ? 'password' : 'text'"
+                placeholder="Clave nueva"
+                [(ngModel)]="claveNueva"
+                name="claveNueva"
+                (focus)="activarReglasRecuperar()"
+                (blur)="ocultarReglasRecuperar()"
+                (input)="errorRecuperarClave.set('')"
+              />
+              <button
+                type="button"
+                class="btn btn-ojo-interno position-absolute top-50 end-0 translate-middle-y me-2 d-flex align-items-center"
+                (mousedown)="$event.preventDefault()"
+                (click)="toggleRecoveryPasswordVisibility()"
+                aria-label="Mostrar u ocultar clave nueva"
+              >
+                <i class="bi" [ngClass]="hideRecoveryPassword() ? 'bi-eye' : 'bi-eye-slash'"></i>
+              </button>
+            </div>
+
+            <div class="mensaje-slot mt-1">
+              @if (mostrarReglasRecuperar()) {
+                <ul class="list-unstyled small mb-0">
+                  <li [class.text-success]="tieneMinimo(claveNueva)" [class.text-danger]="!tieneMinimo(claveNueva)">Mínimo 8 caracteres</li>
+                  <li [class.text-success]="tieneMayuscula(claveNueva)" [class.text-danger]="!tieneMayuscula(claveNueva)">Una mayúscula</li>
+                  <li [class.text-success]="tieneNumero(claveNueva)" [class.text-danger]="!tieneNumero(claveNueva)">Un número</li>
+                  <li [class.text-success]="tieneSimbolo(claveNueva)" [class.text-danger]="!tieneSimbolo(claveNueva)">Un símbolo</li>
+                </ul>
+              }
             </div>
           </div>
+
+          <div class="mb-2">
+            <div class="position-relative">
+              <input
+                class="form-control pe-5 input-con-ojo"
+                [class.is-invalid]="!!errorRecuperarClave()"
+                [type]="hideRecoveryPassword() ? 'password' : 'text'"
+                placeholder="Confirmar clave"
+                [(ngModel)]="confirmarClaveNueva"
+                name="confirmarClaveNueva"
+                (focus)="activarReglasRecuperar()"
+                (blur)="ocultarReglasRecuperar()"
+                (input)="errorRecuperarClave.set('')"
+              />
+              <button
+                type="button"
+                class="btn btn-ojo-interno position-absolute top-50 end-0 translate-middle-y me-2 d-flex align-items-center"
+                (mousedown)="$event.preventDefault()"
+                (click)="toggleRecoveryPasswordVisibility()"
+                aria-label="Mostrar u ocultar confirmación de clave"
+              >
+                <i class="bi" [ngClass]="hideRecoveryPassword() ? 'bi-eye' : 'bi-eye-slash'"></i>
+              </button>
+            </div>
+
+            <div class="mensaje-slot mt-1">
+              @if (mostrarReglasRecuperar()) {
+                <ul class="list-unstyled small mb-0">
+                  <li [class.text-success]="tieneMinimo(confirmarClaveNueva)" [class.text-danger]="!tieneMinimo(confirmarClaveNueva)">Mínimo 8 caracteres</li>
+                  <li [class.text-success]="tieneMayuscula(confirmarClaveNueva)" [class.text-danger]="!tieneMayuscula(confirmarClaveNueva)">Una mayúscula</li>
+                  <li [class.text-success]="tieneNumero(confirmarClaveNueva)" [class.text-danger]="!tieneNumero(confirmarClaveNueva)">Un número</li>
+                  <li [class.text-success]="tieneSimbolo(confirmarClaveNueva)" [class.text-danger]="!tieneSimbolo(confirmarClaveNueva)">Un símbolo</li>
+                </ul>
+              } @else if (errorRecuperarClave()) {
+                <div class="text-danger small">
+                  <i class="bi bi-exclamation-circle me-1"></i>{{ errorRecuperarClave() }}
+                </div>
+              }
+            </div>
+          </div>
+
+          @if (mostrarReglasRecuperar() && errorRecuperarClave()) {
+            <div class="mensaje-slot mb-2">
+              <div class="text-danger small">
+                <i class="bi bi-exclamation-circle me-1"></i>{{ errorRecuperarClave() }}
+              </div>
+            </div>
+          }
+
+          <button class="btn btn-secondary w-100 py-2 fw-medium" type="button" (click)="recuperarClave()">
+            Guardar clave nueva
+          </button>
         }
 
-        <button type="button" class="btn btn-outline-primary w-100 mt-3" (click)="volverAlLogin()">
+        @if (exitoRecuperar()) {
+          <div class="alert alert-success text-center small my-3" role="alert">
+            <i class="bi bi-check-circle-fill me-1"></i>{{ exitoRecuperar() }}
+          </div>
+        }
+
+        <button type="button" class="btn btn-outline-primary w-100 py-2 fw-medium mt-3" (click)="volverAlLogin()">
           Volver al inicio de sesión
         </button>
-      }
-
-      @if (errorMessage()) {
-        <div class="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center"
-          style="background: rgba(0,0,0,.35); z-index: 2000;">
-          <div class="bg-white rounded shadow p-4 text-center" style="min-width: 300px;">
-            <div class="fw-bold mb-2 text-danger">Atención</div>
-            <div class="mb-3">{{ errorMessage() }}</div>
-            <button type="button" class="btn btn-primary" (click)="errorMessage.set('')">Aceptar</button>
-          </div>
-        </div>
       }
 
     </div>

@@ -11,7 +11,44 @@
   transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
 }
 
-/* Evita que al enfocar el input el ícono quede desalineado estéticamente */
 .form-control:focus + .input-group-text {
   border-color: #86b7fe;
+}
+
+#rememberMe.form-check-input:checked,
+#confiarDispositivo2fa.form-check-input:checked {
+  background-color: #0d6efd;
+  border-color: #0d6efd;
+}
+
+.mensaje-slot {
+  min-height: 1.35rem;
+  line-height: 1.25;
+}
+
+.mensaje-slot-alerta {
+  min-height: 2.6rem;
+}
+
+/* Evita que el ícono de validación nativo se monte sobre el botón del ojo interno */
+.input-con-ojo.form-control.is-invalid,
+.input-con-ojo.form-control.is-valid {
+  background-image: none;
+  padding-right: 2.75rem;
+}
+
+.btn-ojo-interno {
+  border: none;
+  background: transparent;
+  color: #6c757d;
+  padding: 0.25rem 0.5rem;
+  line-height: 1;
+  transition: color 0.15s ease;
+}
+
+.btn-ojo-interno:hover,
+.btn-ojo-interno:focus {
+  color: #212529;
+  outline: none;
+  box-shadow: none;
 }
