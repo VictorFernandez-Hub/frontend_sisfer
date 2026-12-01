@@ -42,7 +42,7 @@
               <span class="badge bg-secondary-subtle text-secondary me-1 py-1 px-1.5 fw-normal">{{ cliente.tipo_doc }}</span>
               <span>{{ cliente.num_doc }}</span>
             </td>
-            <td class="text-dark fw-semibold py-1.5">{{ cliente.nombres }}</td>
+            <td class="text-dark fw-semibold py-1.5">{{ nombreVisible(cliente) }}</td>
             <td class="text-secondary small text-truncate py-1.5" style="max-width: 200px;">{{ cliente.direccion || '-' }}</td>
             <td class="text-dark py-1.5">{{ cliente.telefono || '-' }}</td>
             <td class="text-secondary py-1.5">{{ cliente.email || '-' }}</td>
