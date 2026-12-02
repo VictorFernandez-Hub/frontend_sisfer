@@ -4,6 +4,20 @@ import { Router } from '@angular/router';
 import { Observable, tap, catchError, of } from 'rxjs';
 import { API_URL } from '../constants/api.constants';
 
+export interface RespuestaValidarCuenta {
+  cuenta: string;
+  correoEnmascarado: string;
+}
+
+export interface RespuestaRecordarCorreo {
+  correoEnmascarado: string;
+}
+
+export interface RespuestaSolicitarCodigo {
+  mensaje?: string;
+  correoEnmascarado?: string;
+}
+
 @Injectable({
   providedIn: 'root'
 })
@@ -80,36 +94,49 @@ export class AuthService {
     );
   }
 
-  // recuperacion de clave
+  validarCuenta(cuenta: string): Observable<RespuestaValidarCuenta> {
+    return this.http.get<RespuestaValidarCuenta>(`${this.apiUrl}/validar-cuenta`, {
+      params: { cuenta: cuenta.trim() },
+      withCredentials: true,
+    });
+  }
+
+  recordarCorreo(identificador: string): Observable<RespuestaRecordarCorreo> {
+    return this.http.get<RespuestaRecordarCorreo>(`${this.apiUrl}/recordar-correo`, {
+      params: { identificador: identificador.trim() },
+      withCredentials: true,
+    });
+  }
+
   recuperar(cuenta: string, email: string, claveNueva: string): Observable<string> {
     return this.http.post(`${this.apiUrl}/recuperar`,
       { cuenta, email, claveNueva },
-      { responseType: 'text' });
+      { withCredentials: true, responseType: 'text' });
   }
 
-  // solicitar codigo
-  solicitarCodigo(email: string) {
-    return this.http.post(`${this.apiUrl}/solicitar-codigo`,
-      { email },
-      { responseType: 'text' });
+  solicitarCodigo(email: string): Observable<RespuestaSolicitarCodigo | string> {
+    return this.http.post<RespuestaSolicitarCodigo | string>(
+      `${this.apiUrl}/solicitar-codigo`,
+      { email: email.trim() },
+      { withCredentials: true }
+    );
   }
 
   validarCodigo(email: string, codigo: string) {
     return this.http.post(`${this.apiUrl}/validar-codigo`,
       { email, codigo },
-      { responseType: 'text' });
+      { withCredentials: true, responseType: 'text' });
   }
 
   cambiarClave(email: string, codigo: string, claveNueva: string) {
     return this.http.post(`${this.apiUrl}/cambiar-clave`,
       { email, codigo, claveNueva },
-      { responseType: 'text' });
+      { withCredentials: true, responseType: 'text' });
   }
 
   tieneRol(rolesPermitidos: string[]): boolean {
     const misRoles = this.rolesActuales();
     if (!misRoles || misRoles.length === 0) return false;
-    // El administrador del sistema tiene acceso a todo (igual que en SecurityConfig del backend)
     if (misRoles.includes('ADMIN_SISTEMA') || misRoles.includes('ROLE_ADMIN_SISTEMA')) return true;
     return rolesPermitidos.some(rolPermitido => misRoles.includes(rolPermitido));
   }
@@ -135,6 +162,10 @@ export class AuthService {
     sessionStorage.clear();
     this.usuarioActual.set(null);
     this.rolesActuales.set([]);
+  }
+
+  public limpiarMensajeSesionExpirada(): void {
+    this._mensajeSesionExpirada.set('');
   }
 
   public avisarSesionExpirada(mensaje = 'Tu sesión ha expirado. Inicia sesión nuevamente para continuar.'): void {

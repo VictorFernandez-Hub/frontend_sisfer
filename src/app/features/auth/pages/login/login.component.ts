@@ -1,302 +1,635 @@
-import { Component, signal, OnInit, OnDestroy, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import {
+  Observable,
+  Subject,
+  catchError,
+  debounceTime,
+  distinctUntilChanged,
+  finalize,
+  of,
+  switchMap,
+  tap,
+} from 'rxjs';
 import { AuthService } from '@core/services/auth.service';
 
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReactiveFormsModule],
+  imports: [CommonModule, ReactiveFormsModule, FormsModule],
   templateUrl: './login.component.html',
-  styleUrls: ['./login.component.css']
+  styleUrl: './login.component.css',
 })
-export class LoginComponent implements OnInit, OnDestroy {
+export class LoginComponent implements OnInit {
+  private readonly fb = inject(FormBuilder);
+  private readonly authService = inject(AuthService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
+
   loginForm: FormGroup;
+
+  cuentaActivada = false;
+  cargandoLogin = signal(false);
+  verificandoCuenta = signal(false);
+
+  errorLoginGeneral = signal('');
+  errorCuenta = signal('');
+  errorClave = signal('');
+  cuentaValida = signal<boolean | null>(null);
 
   hideLoginPassword = signal(true);
   hideRecoveryPassword = signal(true);
   mostrarReglasRecuperar = signal(false);
-  enviandoCodigo = signal(false);
-  private reglasTimerRecuperar: any;
 
-  errorMessage = signal<string>('');
-  cargandoLogin = signal<boolean>(false);
-
-  // Estado 2FA por correo
-  pendiente2fa = signal<boolean>(false);
-  correo2fa = signal<string>('');
+  // Flujo 2FA
+  pendiente2fa = signal(false);
+  correo2fa = signal('');
   codigo2fa = '';
   confiarDispositivo = true;
-  verificando2fa = signal<boolean>(false);
-  segundos2fa = signal<number>(0);
-  private contador2fa: any;
+  verificando2fa = signal(false);
+  error2fa = signal('');
+  segundos2fa = signal(0);
+  private timer2fa: ReturnType<typeof setInterval> | null = null;
 
+  // Flujo Recuperar contraseña
   mostrarRecuperar = signal(false);
-  correoEnviado = signal(false);
-  codigoValido = signal(false);
-  codigoIngresado = '';
-  segundosRestantes = signal(0);
-  private contador: any;
+  identificadorRecuperar = '';
+  errorRecuperarIdentificador = signal('');
+  correoRecordado = signal('');
+  consultandoCorreo = signal(false);
 
-  mensajeRecuperar = signal('');
-  cuentaRecuperar = '';
-  correoRecuperar = '';
+  correoEnviado = signal(false);
+  enviandoCodigo = signal(false);
+  destinoCodigo = signal('');
+  codigoIngresado = '';
+  errorRecuperarCodigo = signal('');
+  codigoValido = signal(false);
+  segundosRestantes = signal(0);
+  private timerRecuperar: ReturnType<typeof setInterval> | null = null;
+
   claveNueva = '';
   confirmarClaveNueva = '';
+  errorRecuperarClave = signal('');
+  exitoRecuperar = signal('');
 
-  private route = inject(ActivatedRoute);
-  cuentaActivada = false;
+  private readonly cuentaInput$ = new Subject<string>();
+  private ultimaCuentaConsultada = '';
+  private blurReglasTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(
-    private fb: FormBuilder,
-    private authService: AuthService,
-    private router: Router
-  ) {
+  constructor() {
     this.loginForm = this.fb.group({
-      cuenta: ['', [Validators.required, Validators.minLength(4)]],
-      clave: ['', [Validators.required, Validators.minLength(4)]],
-      rememberMe: [true]
+      cuenta: ['', [Validators.required]],
+      clave: ['', [Validators.required]],
+      rememberMe: [true],
     });
   }
 
   ngOnInit(): void {
     this.cuentaActivada = this.route.snapshot.queryParamMap.get('activada') === '1';
-    const savedUser = localStorage.getItem('remembered_cuenta');
-    if (savedUser) {
-      this.loginForm.patchValue({ cuenta: savedUser, rememberMe: true });
-    }
+
+    this.loginForm.get('cuenta')?.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((valor: string) => {
+        const limpia = (valor ?? '').trim();
+        this.errorLoginGeneral.set('');
+        this.errorCuenta.set('');
+
+        if (!limpia) {
+          this.verificandoCuenta.set(false);
+          this.cuentaValida.set(null);
+          this.ultimaCuentaConsultada = '';
+          this.cuentaInput$.next('');
+          return;
+        }
+
+        if (limpia.includes('@')) {
+          this.verificandoCuenta.set(false);
+          this.cuentaValida.set(false);
+          this.ultimaCuentaConsultada = '';
+          this.errorCuenta.set('Solo se permite nombre de usuario, no correo electrónico.');
+          this.cuentaInput$.next('');
+          return;
+        }
+
+        this.verificandoCuenta.set(true);
+        this.cuentaValida.set(null);
+        this.cuentaInput$.next(limpia);
+      });
+
+    this.cuentaInput$
+      .pipe(
+        debounceTime(350),
+        distinctUntilChanged(),
+        switchMap((cuenta) => {
+          if (!cuenta || cuenta.includes('@')) {
+            return of(null);
+          }
+          this.ultimaCuentaConsultada = cuenta;
+          return this.authService.validarCuenta(cuenta).pipe(
+            catchError((err: HttpErrorResponse) => of({ __error: err }))
+          );
+        }),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe((resultado) => {
+        const actual = (this.loginForm.get('cuenta')?.value ?? '').trim();
+        if (!actual || actual.includes('@')) {
+          this.verificandoCuenta.set(false);
+          return;
+        }
+
+        if (actual !== this.ultimaCuentaConsultada) {
+          return;
+        }
+
+        this.verificandoCuenta.set(false);
+
+        if (!resultado) {
+          this.cuentaValida.set(null);
+          return;
+        }
+
+        if ('__error' in resultado) {
+          this.cuentaValida.set(false);
+          this.errorCuenta.set(
+            this.extraerMensajeError(resultado.__error, 'El usuario ingresado no existe.')
+          );
+          return;
+        }
+
+        this.errorCuenta.set('');
+        this.cuentaValida.set(true);
+      });
+
+    this.loginForm.get('clave')?.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        this.errorLoginGeneral.set('');
+        this.errorClave.set('');
+      });
+
+    this.destroyRef.onDestroy(() => {
+      this.limpiarTimers();
+    });
   }
 
-  ngOnDestroy(): void {
-    clearInterval(this.contador);
-    clearInterval(this.contador2fa);
-    clearTimeout(this.reglasTimerRecuperar);
+  toggleLoginPasswordVisibility(): void {
+    this.hideLoginPassword.update((v) => !v);
+  }
+
+  toggleRecoveryPasswordVisibility(): void {
+    this.hideRecoveryPassword.update((v) => !v);
   }
 
   activarReglasRecuperar(): void {
-    if (this.reglasTimerRecuperar) {
-      clearTimeout(this.reglasTimerRecuperar);
-      this.reglasTimerRecuperar = null;
+    if (this.blurReglasTimer) {
+      clearTimeout(this.blurReglasTimer);
+      this.blurReglasTimer = null;
     }
     this.mostrarReglasRecuperar.set(true);
   }
 
   ocultarReglasRecuperar(): void {
-    this.reglasTimerRecuperar = setTimeout(() => this.mostrarReglasRecuperar.set(false), 200);
+    this.blurReglasTimer = setTimeout(() => {
+      this.mostrarReglasRecuperar.set(false);
+    }, 120);
   }
 
-  tieneMinimo(valor: string): boolean { return (valor || '').length >= 8; }
-  tieneMayuscula(valor: string): boolean { return /[A-Z]/.test(valor || ''); }
-  tieneNumero(valor: string): boolean { return /[0-9]/.test(valor || ''); }
-  tieneSimbolo(valor: string): boolean { return /[^A-Za-z0-9]/.test(valor || ''); }
-
-  toggleLoginPasswordVisibility(): void { this.hideLoginPassword.update(v => !v); }
-  toggleRecoveryPasswordVisibility(): void { this.hideRecoveryPassword.update(v => !v); }
-
   onSubmit(): void {
-    const cuentaCtrl = this.loginForm.get('cuenta');
-    const claveCtrl = this.loginForm.get('clave');
+    this.errorLoginGeneral.set('');
+    this.errorCuenta.set('');
+    this.errorClave.set('');
 
-    if (!cuentaCtrl?.value || !claveCtrl?.value) {
-      this.loginForm.markAllAsTouched();
-      this.errorMessage.set('Por favor, completa todos los campos obligatorios para iniciar sesión.');
+    const cuenta = (this.loginForm.get('cuenta')?.value ?? '').trim();
+    const clave = this.loginForm.get('clave')?.value ?? '';
+    const confiar = Boolean(this.loginForm.get('rememberMe')?.value);
+
+    let valido = true;
+    if (!cuenta) {
+      this.errorCuenta.set('Ingresa tu nombre de usuario.');
+      valido = false;
+    } else if (cuenta.includes('@')) {
+      this.errorCuenta.set('Solo se permite nombre de usuario, no correo electrónico.');
+      this.cuentaValida.set(false);
+      valido = false;
+    }
+
+    if (!clave) {
+      this.errorClave.set('Ingresa tu contraseña.');
+      valido = false;
+    }
+
+    if (!valido) {
       return;
     }
 
-    this.errorMessage.set('');
     this.cargandoLogin.set(true);
 
-    const { cuenta, clave, rememberMe } = this.loginForm.value;
-    if (rememberMe) localStorage.setItem('remembered_cuenta', cuenta);
-    else localStorage.removeItem('remembered_cuenta');
+    const ejecutarLogin$: Observable<any> =
+      this.cuentaValida() === true && this.ultimaCuentaConsultada === cuenta
+        ? of(null)
+        : this.authService.validarCuenta(cuenta).pipe(
+            tap(() => {
+              this.ultimaCuentaConsultada = cuenta;
+              this.cuentaValida.set(true);
+              this.errorCuenta.set('');
+            }),
+            catchError((err: HttpErrorResponse): Observable<never> => {
+              this.cuentaValida.set(false);
+              this.errorCuenta.set(
+                this.extraerMensajeError(err, 'El usuario ingresado no existe.')
+              );
+              throw err;
+            })
+          );
 
-    this.confiarDispositivo = !!rememberMe;
+    ejecutarLogin$
+      .pipe(
+        switchMap((): Observable<any> =>
+          this.authService.login({ cuenta, clave }).pipe(
+            switchMap((res: any): Observable<any> => {
+              if (res?.requiere2fa) {
+                this.pendiente2fa.set(true);
+                this.correo2fa.set(res?.correoEnmascarado || 'tu correo registrado');
+                this.codigo2fa = '';
+                this.confiarDispositivo = confiar;
+                this.error2fa.set('');
+                this.iniciarContador2fa(60);
+                return of(null);
+              }
+              return of(res);
+            })
+          )
+        ),
+        finalize(() => this.cargandoLogin.set(false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (res) => {
+          if (res) {
+            this.router.navigate(['/usuarios']);
+          }
+        },
+        error: (err: HttpErrorResponse) => {
+          const msg = this.extraerMensajeError(
+            err,
+            'No se pudo iniciar sesión. Verifica tus credenciales.'
+          );
 
-    this.authService.login({ cuenta, clave }).subscribe({
-      next: (res) => {
-        this.cargandoLogin.set(false);
-        if (res?.requiere2fa) {
-          this.pendiente2fa.set(true);
-          this.correo2fa.set(res?.correoEnmascarado || 'tu correo registrado');
-          this.codigo2fa = '';
-          this.iniciarContador2fa(60);
-          return;
-        }
-        const roles: string[] = res?.roles ?? [];
-        this.router.navigateByUrl(this.rutaSegunRol(roles));
-      },
-      error: (err) => {
-        this.cargandoLogin.set(false);
-        this.errorMessage.set(this.extraerError(err, 'Usuario o contraseña incorrectos.'));
-      }
-    });
+          if (err.status === 404 && !this.errorCuenta()) {
+            this.cuentaValida.set(false);
+            this.errorCuenta.set(this.extraerMensajeError(err, 'El usuario ingresado no existe.'));
+            return;
+          }
+
+          if (err.status === 401 || msg.toLowerCase().includes('contraseña')) {
+            this.errorClave.set(msg);
+            return;
+          }
+
+          if (!this.errorCuenta()) {
+            this.errorLoginGeneral.set(msg);
+          }
+        },
+      });
   }
 
   confirmar2fa(): void {
-    const codigo = (this.codigo2fa || '').trim();
+    const codigo = this.codigo2fa.trim();
+    this.error2fa.set('');
+
     if (!/^\d{6}$/.test(codigo)) {
-      this.errorMessage.set('Ingrese el código numérico de 6 dígitos enviado a su correo.');
+      this.error2fa.set('Ingresa el código numérico de 6 dígitos.');
       return;
     }
 
-    this.errorMessage.set('');
     this.verificando2fa.set(true);
 
-    this.authService.verificar2fa(codigo, this.confiarDispositivo).subscribe({
-      next: (res) => {
-        this.verificando2fa.set(false);
-        clearInterval(this.contador2fa);
-        this.pendiente2fa.set(false);
-        const roles: string[] = res?.roles ?? [];
-        this.router.navigateByUrl(this.rutaSegunRol(roles));
-      },
-      error: (err) => {
-        this.verificando2fa.set(false);
-        this.errorMessage.set(this.extraerError(err, 'No se pudo verificar el código.'));
-      }
-    });
+    this.authService
+      .verificar2fa(codigo, this.confiarDispositivo)
+      .pipe(
+        finalize(() => this.verificando2fa.set(false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: () => {
+          this.limpiarTimer2fa();
+          this.pendiente2fa.set(false);
+          this.codigo2fa = '';
+          this.router.navigate(['/usuarios']);
+        },
+        error: (err: HttpErrorResponse) => {
+          this.error2fa.set(
+            this.extraerMensajeError(err, 'Código de verificación inválido o vencido.')
+          );
+        },
+      });
   }
 
   reenviarCodigo2fa(): void {
     if (this.segundos2fa() > 0) return;
-    this.errorMessage.set('');
-    this.authService.reenviar2fa().subscribe({
-      next: () => {
-        this.codigo2fa = '';
-        this.iniciarContador2fa(60);
-      },
-      error: (err) => {
-        this.errorMessage.set(this.extraerError(err, 'No se pudo reenviar el código.'));
-      }
-    });
-  }
+    this.error2fa.set('');
 
-  cancelar2fa(): void {
-    clearInterval(this.contador2fa);
-    this.segundos2fa.set(0);
-    this.codigo2fa = '';
-    this.pendiente2fa.set(false);
-    this.errorMessage.set('');
-  }
-
-  private iniciarContador2fa(segundos: number): void {
-    clearInterval(this.contador2fa);
-    this.segundos2fa.set(segundos);
-    this.contador2fa = setInterval(() => {
-      const n = this.segundos2fa() - 1;
-      this.segundos2fa.set(n);
-      if (n <= 0) clearInterval(this.contador2fa);
-    }, 1000);
-  }
-
-  private extraerError(err: any, fallback: string): string {
-    if (err?.status === 0) {
-      return 'No hay conexión con el servidor. Verifique su internet e intente nuevamente.';
-    }
-    if (typeof err?.error === 'string' && err.error.trim()) {
-      return err.error;
-    }
-    if (typeof err?.error?.mensaje === 'string' && err.error.mensaje.trim()) {
-      return err.error.mensaje;
-    }
-    return fallback;
-  }
-
-  private rutaSegunRol(roles: string[]): string {
-    const tiene = (rol: string) => roles.some(r => r.toUpperCase().includes(rol));
-    if (tiene('ADMIN_SISTEMA')) return '/usuarios';
-    if (tiene('ALMACENERO')) return '/productos';
-    if (tiene('VENDEDOR')) return '/ventas';
-    // El gerente consulta el negocio: empieza en el reporte de ventas
-    if (tiene('GERENTE')) return '/reportes';
-    return '/clientes';
-  }
-
-  // ENVIO DE CODIGO DE RECUPERACION
-  enviarCodigo(): void {
-    const correo = (this.correoRecuperar || '').trim();
-    const formatoValido = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(correo);
-    if (!formatoValido) {
-      this.mensajeRecuperar.set('Ingrese un correo válido, con @ y punto.');
-      return;
-    }
-    if (this.segundosRestantes() > 0 || this.enviandoCodigo()) return;
-
-    this.enviandoCodigo.set(true);
-    this.mensajeRecuperar.set('');
-    this.authService.solicitarCodigo(correo).subscribe({
-      next: () => {
-        this.enviandoCodigo.set(false);
-        this.correoEnviado.set(true);
-        this.codigoValido.set(false);
-        this.codigoIngresado = '';
-        this.segundosRestantes.set(180);
-        this.mensajeRecuperar.set('');
-        clearInterval(this.contador);
-        this.contador = setInterval(() => {
-          const n = this.segundosRestantes() - 1;
-          this.segundosRestantes.set(n);
-          if (n <= 0) clearInterval(this.contador);
-        }, 1000);
-      },
-      error: (err) => {
-        this.enviandoCodigo.set(false);
-        this.mensajeRecuperar.set(this.extraerError(err, 'No se pudo enviar el código.'));
-      }
-    });
-  }
-
-  validarCodigo(): void {
-    this.authService.validarCodigo(this.correoRecuperar, this.codigoIngresado).subscribe({
-      next: () => {
-        this.codigoValido.set(true);
-        this.mensajeRecuperar.set('');
-      },
-      error: (err) => {
-        this.mensajeRecuperar.set(this.extraerError(err, 'Código incorrecto.'));
-      }
-    });
-  }
-
-  volverAlLogin(): void {
-    this.mostrarRecuperar.set(false);
-    this.correoEnviado.set(false);
-    this.codigoValido.set(false);
-    this.mensajeRecuperar.set('');
-  }
-
-  recuperarClave(): void {
-    if (this.claveNueva !== this.confirmarClaveNueva) {
-      this.mensajeRecuperar.set('Las claves no coinciden.');
-      return;
-    }
-    if (!this.tieneMinimo(this.claveNueva) || !this.tieneMayuscula(this.claveNueva)
-        || !this.tieneNumero(this.claveNueva) || !this.tieneSimbolo(this.claveNueva)) {
-      this.mensajeRecuperar.set('La clave no cumple los requisitos.');
-      return;
-    }
-
-    this.authService.cambiarClave(this.correoRecuperar, this.codigoIngresado, this.claveNueva)
+    this.authService
+      .reenviar2fa()
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
-          this.mensajeRecuperar.set('Se realizó el cambio de clave. Ya puede iniciar sesión.');
-          this.claveNueva = '';
-          this.confirmarClaveNueva = '';
+          this.iniciarContador2fa(60);
         },
-        error: (err) => {
-          this.mensajeRecuperar.set(this.extraerError(err, 'No se pudo cambiar la clave.'));
-        }
+        error: (err: HttpErrorResponse) => {
+          this.error2fa.set(
+            this.extraerMensajeError(err, 'No se pudo reenviar el código en este momento.')
+          );
+        },
       });
   }
 
-  cerrarAvisoRecuperar(): void {
-    const fueExito = this.mensajeRecuperar().includes('cambio de clave');
-    this.mensajeRecuperar.set('');
-    if (fueExito) {
-      this.mostrarRecuperar.set(false);
-      this.correoEnviado.set(false);
-      this.codigoValido.set(false);
+  cancelar2fa(): void {
+    this.limpiarTimer2fa();
+    this.pendiente2fa.set(false);
+    this.codigo2fa = '';
+    this.error2fa.set('');
+    this.correo2fa.set('');
+  }
+
+  abrirRecuperarConCuenta(): void {
+    this.errorLoginGeneral.set('');
+    this.errorCuenta.set('');
+    this.errorClave.set('');
+
+    const cuentaActual = (this.loginForm.get('cuenta')?.value ?? '').trim();
+    const esUsuarioValidado =
+      this.cuentaValida() === true && !!cuentaActual && !cuentaActual.includes('@');
+
+    this.identificadorRecuperar = cuentaActual && !cuentaActual.includes('@') ? cuentaActual : '';
+    this.errorRecuperarIdentificador.set('');
+    this.correoRecordado.set('');
+    this.correoEnviado.set(false);
+    this.codigoValido.set(false);
+    this.exitoRecuperar.set('');
+    this.mostrarRecuperar.set(true);
+
+    if (esUsuarioValidado) {
+      this.consultandoCorreo.set(true);
+      this.authService
+        .recordarCorreo(cuentaActual)
+        .pipe(
+          finalize(() => this.consultandoCorreo.set(false)),
+          takeUntilDestroyed(this.destroyRef)
+        )
+        .subscribe({
+          next: (res) => {
+            this.correoRecordado.set(res?.correoEnmascarado || '');
+          },
+          error: (err: HttpErrorResponse) => {
+            this.errorRecuperarIdentificador.set(
+              this.extraerMensajeError(err, 'No se encontró un correo asociado.')
+            );
+          },
+        });
     }
+  }
+
+  volverAlLogin(): void {
+    this.limpiarTimers();
+    this.mostrarRecuperar.set(false);
+    this.pendiente2fa.set(false);
+    this.errorRecuperarIdentificador.set('');
+    this.errorRecuperarCodigo.set('');
+    this.errorRecuperarClave.set('');
+    this.exitoRecuperar.set('');
+    this.correoRecordado.set('');
+    this.correoEnviado.set(false);
+    this.codigoValido.set(false);
+    this.codigoIngresado = '';
+    this.claveNueva = '';
+    this.confirmarClaveNueva = '';
+  }
+
+  onCambioIdentificadorRecuperar(): void {
+    this.errorRecuperarIdentificador.set('');
+    this.correoRecordado.set('');
+  }
+
+  recordarCorreoPorUsuario(): void {
+    const id = this.identificadorRecuperar.trim();
+    this.errorRecuperarIdentificador.set('');
+    this.correoRecordado.set('');
+
+    if (!id) {
+      this.errorRecuperarIdentificador.set('Ingresa tu usuario o correo registrado.');
+      return;
+    }
+
+    this.consultandoCorreo.set(true);
+    this.authService
+      .recordarCorreo(id)
+      .pipe(
+        finalize(() => this.consultandoCorreo.set(false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (res) => {
+          this.correoRecordado.set(res?.correoEnmascarado || '');
+        },
+        error: (err: HttpErrorResponse) => {
+          this.errorRecuperarIdentificador.set(
+            this.extraerMensajeError(err, 'No se encontró un correo asociado.')
+          );
+        },
+      });
+  }
+
+  enviarCodigo(): void {
+    const id = this.identificadorRecuperar.trim();
+    this.errorRecuperarIdentificador.set('');
+
+    if (!id) {
+      this.errorRecuperarIdentificador.set('Ingresa tu usuario o correo registrado.');
+      return;
+    }
+
+    this.enviandoCodigo.set(true);
+    this.authService
+      .solicitarCodigo(id)
+      .pipe(
+        finalize(() => this.enviandoCodigo.set(false)),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe({
+        next: (res) => {
+          const destino =
+            typeof res === 'object' && res?.correoEnmascarado
+              ? res.correoEnmascarado
+              : this.correoRecordado() || id;
+          this.destinoCodigo.set(destino);
+          this.correoEnviado.set(true);
+          this.codigoValido.set(false);
+          this.codigoIngresado = '';
+          this.errorRecuperarCodigo.set('');
+          this.iniciarContadorRecuperar(60);
+        },
+        error: (err: HttpErrorResponse) => {
+          this.errorRecuperarIdentificador.set(
+            this.extraerMensajeError(err, 'No se pudo enviar el código de recuperación.')
+          );
+        },
+      });
+  }
+
+  validarCodigo(): void {
+    const codigo = this.codigoIngresado.trim();
+    this.errorRecuperarCodigo.set('');
+
+    if (!/^\d{6}$/.test(codigo)) {
+      this.errorRecuperarCodigo.set('Ingresa el código de 6 dígitos.');
+      return;
+    }
+
+    this.authService
+      .validarCodigo(this.identificadorRecuperar.trim(), codigo)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.codigoValido.set(true);
+          this.errorRecuperarCodigo.set('');
+        },
+        error: (err: HttpErrorResponse) => {
+          this.errorRecuperarCodigo.set(
+            this.extraerMensajeError(err, 'El código ingresado no es válido.')
+          );
+        },
+      });
+  }
+
+  recuperarClave(): void {
+    this.errorRecuperarClave.set('');
+
+    if (
+      !this.tieneMinimo(this.claveNueva) ||
+      !this.tieneMayuscula(this.claveNueva) ||
+      !this.tieneNumero(this.claveNueva) ||
+      !this.tieneSimbolo(this.claveNueva)
+    ) {
+      this.errorRecuperarClave.set(
+        'La clave debe tener mínimo 8 caracteres, una mayúscula, un número y un símbolo.'
+      );
+      return;
+    }
+
+    if (this.claveNueva !== this.confirmarClaveNueva) {
+      this.errorRecuperarClave.set('Las contraseñas no coinciden.');
+      return;
+    }
+
+    this.authService
+      .cambiarClave(this.identificadorRecuperar.trim(), this.codigoIngresado.trim(), this.claveNueva)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (msg) => {
+          this.exitoRecuperar.set(
+            typeof msg === 'string' && msg.trim()
+              ? msg.trim()
+              : 'Clave actualizada. Ya puede iniciar sesión.'
+          );
+        },
+        error: (err: HttpErrorResponse) => {
+          this.errorRecuperarClave.set(
+            this.extraerMensajeError(err, 'No se pudo actualizar la contraseña.')
+          );
+        },
+      });
+  }
+
+  tieneMinimo(valor: string): boolean {
+    return (valor ?? '').length >= 8;
+  }
+
+  tieneMayuscula(valor: string): boolean {
+    return /[A-Z]/.test(valor ?? '');
+  }
+
+  tieneNumero(valor: string): boolean {
+    return /[0-9]/.test(valor ?? '');
+  }
+
+  tieneSimbolo(valor: string): boolean {
+    return /[^A-Za-z0-9]/.test(valor ?? '');
+  }
+
+  private iniciarContador2fa(segundos: number): void {
+    this.limpiarTimer2fa();
+    this.segundos2fa.set(segundos);
+    this.timer2fa = setInterval(() => {
+      const actual = this.segundos2fa();
+      if (actual <= 1) {
+        this.limpiarTimer2fa();
+        this.segundos2fa.set(0);
+      } else {
+        this.segundos2fa.set(actual - 1);
+      }
+    }, 1000);
+  }
+
+  private iniciarContadorRecuperar(segundos: number): void {
+    this.limpiarTimerRecuperar();
+    this.segundosRestantes.set(segundos);
+    this.timerRecuperar = setInterval(() => {
+      const actual = this.segundosRestantes();
+      if (actual <= 1) {
+        this.limpiarTimerRecuperar();
+        this.segundosRestantes.set(0);
+      } else {
+        this.segundosRestantes.set(actual - 1);
+      }
+    }, 1000);
+  }
+
+  private limpiarTimer2fa(): void {
+    if (this.timer2fa) {
+      clearInterval(this.timer2fa);
+      this.timer2fa = null;
+    }
+  }
+
+  private limpiarTimerRecuperar(): void {
+    if (this.timerRecuperar) {
+      clearInterval(this.timerRecuperar);
+      this.timerRecuperar = null;
+    }
+  }
+
+  private limpiarTimers(): void {
+    this.limpiarTimer2fa();
+    this.limpiarTimerRecuperar();
+    if (this.blurReglasTimer) {
+      clearTimeout(this.blurReglasTimer);
+      this.blurReglasTimer = null;
+    }
+  }
+
+  private extraerMensajeError(err: HttpErrorResponse, fallback: string): string {
+    if (!err) return fallback;
+    if (typeof err.error === 'string' && err.error.trim()) {
+      return err.error.trim();
+    }
+    if (err.error && typeof err.error === 'object') {
+      if (typeof err.error.mensaje === 'string' && err.error.mensaje.trim()) {
+        return err.error.mensaje.trim();
+      }
+      if (typeof err.error.message === 'string' && err.error.message.trim()) {
+        return err.error.message.trim();
+      }
+    }
+    if (err.status === 401) {
+      return 'Usuario o contraseña incorrectos.';
+    }
+    return fallback;
   }
 }
