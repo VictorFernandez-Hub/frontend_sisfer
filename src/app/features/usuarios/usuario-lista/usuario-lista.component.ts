@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { fromEvent, merge, of } from 'rxjs';
 import { UsuarioService } from '../servicios/usuario.service';
 import { RolService } from '../servicios/rol.service';
 import { BuscadorComponent } from '../../../shared/components/buscador/buscador.component';
@@ -67,6 +68,8 @@ export class UsuarioListaComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.obtenerUsuarios();
+    this.suscribirRefrescoAutomatico();
+    this.suscribirVigenciaContrato();
     this.rolService
       .listar()
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -77,6 +80,62 @@ export class UsuarioListaComponent implements OnInit, OnDestroy {
             extraerMensajeError(err, 'No se pudieron cargar los roles.'),
             'error'
           );
+        }
+      });
+  }
+
+  private suscribirVigenciaContrato(): void {
+    merge(
+      this.usuarioForm.get('tipoContrato')?.valueChanges ?? of(null),
+      this.usuarioForm.get('fecFin')?.valueChanges ?? of(null)
+    )
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        const tipo = this.usuarioForm.get('tipoContrato')?.value;
+        const fin = this.usuarioForm.get('fecFin')?.value;
+
+        if (tipo === 'PLAZO_FIJO' && fin && this.esFechaPasadaLima(fin)) {
+          if (this.usuarioForm.get('estado')?.value === 'ACTIVO') {
+            this.usuarioForm.get('estado')?.setValue('INACTIVO', { emitEvent: false });
+            this.notificar(
+              'La fecha de fin ya venció; el estado se cambió automáticamente a INACTIVO.',
+              'success'
+            );
+          }
+        }
+      });
+  }
+
+  private esFechaPasadaLima(fechaIso: string): boolean {
+    if (!fechaIso) return false;
+    const hoyLima = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Lima',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    return fechaIso < hoyLima;
+  }
+
+  contratoVencidoActual(): boolean {
+    const tipo = this.usuarioForm.get('tipoContrato')?.value ?? this.usuarioParaEditar()?.tipoContrato;
+    const fin = this.usuarioForm.get('fecFin')?.value ?? this.usuarioParaEditar()?.fecFin;
+    return this.esPersonal() && tipo === 'PLAZO_FIJO' && !!fin && this.esFechaPasadaLima(fin);
+  }
+
+  private suscribirRefrescoAutomatico(): void {
+    if (typeof window === 'undefined' || typeof document === 'undefined') {
+      return;
+    }
+
+    merge(
+      fromEvent(window, 'focus'),
+      fromEvent(document, 'visibilitychange')
+    )
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (document.visibilityState === 'visible' && !this.guardando()) {
+          this.obtenerUsuarios(false);
         }
       });
   }
@@ -199,35 +258,44 @@ export class UsuarioListaComponent implements OnInit, OnDestroy {
       const email = usuario.email?.toLowerCase() || '';
       const telefono = usuario.telefono?.toLowerCase() || '';
       const dni = usuario.dni?.toLowerCase() || '';
+      const estado = usuario.estado?.toLowerCase() || '';
       return (
         cuenta.includes(this.ultimoFiltro) ||
         nombres.includes(this.ultimoFiltro) ||
         email.includes(this.ultimoFiltro) ||
         telefono.includes(this.ultimoFiltro) ||
-        dni.includes(this.ultimoFiltro)
+        dni.includes(this.ultimoFiltro) ||
+        estado.includes(this.ultimoFiltro)
       );
     });
 
     this.usuarios.set(resultados);
   }
 
-  obtenerUsuarios(): void {
-    this.cargando.set(true);
+  obtenerUsuarios(mostrarIndicador = true): void {
+    if (mostrarIndicador) {
+      this.cargando.set(true);
+    }
     this.usuarioService
       .listarUsuarios()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (data) => {
-          this.usuariosOriginales = data;
+          this.usuariosOriginales = (data ?? []).map((u) => ({
+            ...u,
+            estado: String(u.estado || '').trim().toUpperCase()
+          }));
           this.filtrarUsuarios(this.ultimoFiltro);
           this.cargando.set(false);
         },
         error: (err: HttpErrorResponse) => {
           console.error('Error al consultar la Base de Datos:', err);
-          this.notificar(
-            extraerMensajeError(err, 'No se pudo obtener la lista de usuarios.'),
-            'error'
-          );
+          if (mostrarIndicador) {
+            this.notificar(
+              extraerMensajeError(err, 'No se pudo obtener la lista de usuarios.'),
+              'error'
+            );
+          }
           this.cargando.set(false);
         }
       });
@@ -244,27 +312,45 @@ export class UsuarioListaComponent implements OnInit, OnDestroy {
   }
 
   editarUsuario(usuario: UsuarioResponseDTO): void {
-    this.usuarioParaEditar.set(usuario);
+    const estadoNormalizado = String(usuario.estado || '').trim().toUpperCase();
+    const contratoVencido =
+      usuario.tipoContrato === 'PLAZO_FIJO' &&
+      !!usuario.fecFin &&
+      this.esFechaPasadaLima(usuario.fecFin);
+
+    this.usuarioParaEditar.set({
+      ...usuario,
+      estado: contratoVencido && estadoNormalizado === 'ACTIVO' ? 'INACTIVO' : estadoNormalizado
+    });
     this.mostrarClave.set(false);
     this.documentoIncorrecto = false;
     this.ultimaConsulta = usuario.dni || '';
     this.avisoDocumento.set('');
     this.errorDocumento.set('');
-    this.usuarioForm.patchValue({
-      idUsuario: usuario.idUsuario,
-      cuenta: usuario.cuenta,
-      nombresCompleto: usuario.nombresCompleto,
-      email: usuario.email,
-      telefono: usuario.telefono,
-      dni: usuario.dni,
-      tipoContrato: usuario.tipoContrato,
-      fecInicio: usuario.fecInicio,
-      fecFin: usuario.fecFin,
-      codigoRol: usuario.codigoRol,
-      estado: usuario.estado === 'BLOQUEADO' ? '' : usuario.estado,
-      clave: '',
-      confirmarClave: ''
-    });
+
+    let estadoInicial = estadoNormalizado === 'BLOQUEADO' ? '' : estadoNormalizado;
+    if (contratoVencido && estadoInicial === 'ACTIVO') {
+      estadoInicial = 'INACTIVO';
+    }
+
+    this.usuarioForm.patchValue(
+      {
+        idUsuario: usuario.idUsuario,
+        cuenta: usuario.cuenta,
+        nombresCompleto: usuario.nombresCompleto,
+        email: usuario.email,
+        telefono: usuario.telefono,
+        dni: usuario.dni,
+        tipoContrato: usuario.tipoContrato,
+        fecInicio: usuario.fecInicio,
+        fecFin: usuario.fecFin,
+        codigoRol: usuario.codigoRol,
+        estado: estadoInicial,
+        clave: '',
+        confirmarClave: ''
+      },
+      { emitEvent: false }
+    );
   }
 
   guardarUsuario(): void {
@@ -344,8 +430,18 @@ export class UsuarioListaComponent implements OnInit, OnDestroy {
       return;
     }
 
+    let estadoFinal = String(this.usuarioForm.value.estado || '').trim().toUpperCase();
+    const contratoVencido =
+      this.esPersonal() && tipo === 'PLAZO_FIJO' && !!fin && this.esFechaPasadaLima(fin);
+
+    if (contratoVencido && estadoFinal === 'ACTIVO') {
+      estadoFinal = 'INACTIVO';
+      this.usuarioForm.get('estado')?.setValue('INACTIVO', { emitEvent: false });
+    }
+
     const datosUsuario = {
       ...this.usuarioForm.value,
+      estado: estadoFinal,
       email,
       telefono,
       dni
@@ -361,7 +457,12 @@ export class UsuarioListaComponent implements OnInit, OnDestroy {
           next: () => {
             this.guardando.set(false);
             this.cerrarModal();
-            this.notificar(this.mensajeSegunEstado(datosUsuario.estado, false), 'success');
+            this.notificar(
+              contratoVencido
+                ? 'Usuario actualizado en estado INACTIVO porque su contrato ya venció.'
+                : this.mensajeSegunEstado(datosUsuario.estado, false),
+              'success'
+            );
             this.obtenerUsuarios();
           },
           error: (err: HttpErrorResponse) => {
@@ -377,7 +478,12 @@ export class UsuarioListaComponent implements OnInit, OnDestroy {
           next: () => {
             this.guardando.set(false);
             this.cerrarModal();
-            this.notificar(this.mensajeSegunEstado(datosUsuario.estado, true), 'success');
+            this.notificar(
+              contratoVencido
+                ? 'Usuario creado en estado INACTIVO porque su contrato ya venció.'
+                : this.mensajeSegunEstado(datosUsuario.estado, true),
+              'success'
+            );
             this.obtenerUsuarios();
           },
           error: (err: HttpErrorResponse) => {
@@ -423,6 +529,7 @@ export class UsuarioListaComponent implements OnInit, OnDestroy {
           this.filtrarUsuarios(this.ultimoFiltro);
           this.eliminandoId.set(null);
           this.notificar('Usuario eliminado exitosamente.', 'delete');
+          this.obtenerUsuarios(false);
         },
         error: (err: HttpErrorResponse) => {
           console.error('Error al eliminar usuario:', err);
@@ -449,6 +556,13 @@ export class UsuarioListaComponent implements OnInit, OnDestroy {
   reenviarActivacion(): void {
     const id = this.usuarioParaEditar()?.idUsuario;
     if (!id) {
+      return;
+    }
+    if (this.contratoVencidoActual()) {
+      this.notificar(
+        'No se puede reenviar correo de activación porque el contrato ya venció.',
+        'error'
+      );
       return;
     }
     this.usuarioService

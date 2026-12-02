@@ -62,6 +62,10 @@ export class LoginComponent implements OnInit {
   errorRecuperarIdentificador = signal('');
   correoRecordado = signal('');
   consultandoCorreo = signal(false);
+  cuentaBloqueadaRecuperar = signal(false);
+  mensajeBloqueoRecuperar = signal(
+    'Tu cuenta está bloqueada o inactiva. Debe ser activada antes de solicitar un código de recuperación.'
+  );
 
   correoEnviado = signal(false);
   enviandoCodigo = signal(false);
@@ -280,6 +284,7 @@ export class LoginComponent implements OnInit {
             err,
             'No se pudo iniciar sesión. Verifica tus credenciales.'
           );
+          const msgLower = msg.toLowerCase();
 
           if (err.status === 404 && !this.errorCuenta()) {
             this.cuentaValida.set(false);
@@ -287,7 +292,23 @@ export class LoginComponent implements OnInit {
             return;
           }
 
-          if (err.status === 401 || msg.toLowerCase().includes('contraseña')) {
+          if (
+            msgLower.includes('contrato') ||
+            msgLower.includes('expir') ||
+            msgLower.includes('vencid')
+          ) {
+            this.errorLoginGeneral.set(msg);
+            return;
+          }
+
+          if (err.status === 403) {
+            this.errorLoginGeneral.set(
+              msg || 'Cuenta bloqueada o inactiva. Comuníquese con el administrador.'
+            );
+            return;
+          }
+
+          if (err.status === 401 || msgLower.includes('contraseña')) {
             this.errorClave.set(msg);
             return;
           }
@@ -370,6 +391,7 @@ export class LoginComponent implements OnInit {
     this.identificadorRecuperar = cuentaActual && !cuentaActual.includes('@') ? cuentaActual : '';
     this.errorRecuperarIdentificador.set('');
     this.correoRecordado.set('');
+    this.cuentaBloqueadaRecuperar.set(false);
     this.correoEnviado.set(false);
     this.codigoValido.set(false);
     this.exitoRecuperar.set('');
@@ -385,12 +407,10 @@ export class LoginComponent implements OnInit {
         )
         .subscribe({
           next: (res) => {
-            this.correoRecordado.set(res?.correoEnmascarado || '');
+            this.procesarRespuestaCorreoRecordado(res);
           },
           error: (err: HttpErrorResponse) => {
-            this.errorRecuperarIdentificador.set(
-              this.extraerMensajeError(err, 'No se encontró un correo asociado.')
-            );
+            this.manejarErrorBloqueoORecuperacion(err, 'No se encontró un correo asociado.');
           },
         });
     }
@@ -405,6 +425,7 @@ export class LoginComponent implements OnInit {
     this.errorRecuperarClave.set('');
     this.exitoRecuperar.set('');
     this.correoRecordado.set('');
+    this.cuentaBloqueadaRecuperar.set(false);
     this.correoEnviado.set(false);
     this.codigoValido.set(false);
     this.codigoIngresado = '';
@@ -415,12 +436,14 @@ export class LoginComponent implements OnInit {
   onCambioIdentificadorRecuperar(): void {
     this.errorRecuperarIdentificador.set('');
     this.correoRecordado.set('');
+    this.cuentaBloqueadaRecuperar.set(false);
   }
 
   recordarCorreoPorUsuario(): void {
     const id = this.identificadorRecuperar.trim();
     this.errorRecuperarIdentificador.set('');
     this.correoRecordado.set('');
+    this.cuentaBloqueadaRecuperar.set(false);
 
     if (!id) {
       this.errorRecuperarIdentificador.set('Ingresa tu usuario o correo registrado.');
@@ -436,17 +459,19 @@ export class LoginComponent implements OnInit {
       )
       .subscribe({
         next: (res) => {
-          this.correoRecordado.set(res?.correoEnmascarado || '');
+          this.procesarRespuestaCorreoRecordado(res);
         },
         error: (err: HttpErrorResponse) => {
-          this.errorRecuperarIdentificador.set(
-            this.extraerMensajeError(err, 'No se encontró un correo asociado.')
-          );
+          this.manejarErrorBloqueoORecuperacion(err, 'No se encontró un correo asociado.');
         },
       });
   }
 
   enviarCodigo(): void {
+    if (this.cuentaBloqueadaRecuperar()) {
+      return;
+    }
+
     const id = this.identificadorRecuperar.trim();
     this.errorRecuperarIdentificador.set('');
 
@@ -464,9 +489,25 @@ export class LoginComponent implements OnInit {
       )
       .subscribe({
         next: (res) => {
+          const payload =
+            typeof res === 'object' && res !== null
+              ? (res as Record<string, any>)
+              : null;
+          const textoRespuesta =
+            typeof res === 'string'
+              ? res
+              : typeof payload?.['mensaje'] === 'string'
+                ? payload['mensaje']
+                : '';
+
+          if (this.esRespuestaBloqueada(payload) || this.esTextoBloqueado(textoRespuesta)) {
+            this.activarEstadoBloqueo(textoRespuesta || undefined);
+            return;
+          }
+
           const destino =
-            typeof res === 'object' && res?.correoEnmascarado
-              ? res.correoEnmascarado
+            payload && payload['correoEnmascarado']
+              ? String(payload['correoEnmascarado'])
               : this.correoRecordado() || id;
           this.destinoCodigo.set(destino);
           this.correoEnviado.set(true);
@@ -476,8 +517,9 @@ export class LoginComponent implements OnInit {
           this.iniciarContadorRecuperar(60);
         },
         error: (err: HttpErrorResponse) => {
-          this.errorRecuperarIdentificador.set(
-            this.extraerMensajeError(err, 'No se pudo enviar el código de recuperación.')
+          this.manejarErrorBloqueoORecuperacion(
+            err,
+            'No se pudo enviar el código de recuperación.'
           );
         },
       });
@@ -561,6 +603,78 @@ export class LoginComponent implements OnInit {
 
   tieneSimbolo(valor: string): boolean {
     return /[^A-Za-z0-9]/.test(valor ?? '');
+  }
+
+  private procesarRespuestaCorreoRecordado(res: any): void {
+    if (this.esRespuestaBloqueada(res)) {
+      this.activarEstadoBloqueo(res?.mensaje);
+      return;
+    }
+    this.correoRecordado.set(res?.correoEnmascarado || '');
+  }
+
+  private manejarErrorBloqueoORecuperacion(err: HttpErrorResponse, fallback: string): void {
+    if (this.esErrorCuentaBloqueada(err)) {
+      this.activarEstadoBloqueo(this.extraerMensajeError(err, ''));
+      return;
+    }
+    this.errorRecuperarIdentificador.set(this.extraerMensajeError(err, fallback));
+  }
+
+  private activarEstadoBloqueo(mensajePersonalizado?: string): void {
+    this.cuentaBloqueadaRecuperar.set(true);
+    this.correoEnviado.set(false);
+    this.errorRecuperarIdentificador.set('');
+    if (mensajePersonalizado && mensajePersonalizado.trim()) {
+      this.mensajeBloqueoRecuperar.set(mensajePersonalizado.trim());
+    } else {
+      this.mensajeBloqueoRecuperar.set(
+        'Tu cuenta está bloqueada o inactiva. Debe ser activada antes de solicitar un código de recuperación.'
+      );
+    }
+  }
+
+  private esRespuestaBloqueada(res: any): boolean {
+    if (!res || typeof res !== 'object') return false;
+    const estado = String(res.estado ?? res.status ?? res.codigo ?? res.code ?? '').toLowerCase();
+    return (
+      res.bloqueado === true ||
+      res.cuentaBloqueada === true ||
+      res.activo === false ||
+      res.activa === false ||
+      ['bloqueado', 'bloqueada', 'locked', 'inactivo', 'inactiva', 'inactive', 'suspended', 'no_activado'].includes(
+        estado
+      )
+    );
+  }
+
+  private esTextoBloqueado(texto: string): boolean {
+    const limpio = (texto ?? '').toLowerCase();
+    return (
+      limpio.includes('bloquead') ||
+      limpio.includes('inactiv') ||
+      limpio.includes('no activad') ||
+      limpio.includes('debe activar') ||
+      limpio.includes('debe ser activad') ||
+      limpio.includes('contrato')
+    );
+  }
+
+  private esErrorCuentaBloqueada(err: HttpErrorResponse): boolean {
+    if (!err) return false;
+    if (err.status === 423) return true;
+
+    const payload = typeof err.error === 'object' && err.error !== null ? err.error : null;
+    if (payload && this.esRespuestaBloqueada(payload)) {
+      return true;
+    }
+
+    const texto = this.extraerMensajeError(err, '').toLowerCase();
+    return (
+      this.esTextoBloqueado(texto) ||
+      texto.includes('locked') ||
+      texto.includes('suspended')
+    );
   }
 
   private iniciarContador2fa(segundos: number): void {

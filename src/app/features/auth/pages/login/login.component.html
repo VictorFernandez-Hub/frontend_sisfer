@@ -190,7 +190,7 @@
               id="identificadorRecuperar"
               class="form-control"
               [class.is-invalid]="!!errorRecuperarIdentificador()"
-              [class.is-valid]="!!correoRecordado() && !errorRecuperarIdentificador()"
+              [class.is-valid]="!!correoRecordado() && !errorRecuperarIdentificador() && !cuentaBloqueadaRecuperar()"
               placeholder="Ej. edelfin o correo@dominio.com"
               [(ngModel)]="identificadorRecuperar"
               name="identificadorRecuperar"
@@ -201,6 +201,10 @@
               @if (errorRecuperarIdentificador()) {
                 <div class="text-danger small">
                   <i class="bi bi-exclamation-circle me-1"></i>{{ errorRecuperarIdentificador() }}
+                </div>
+              } @else if (cuentaBloqueadaRecuperar()) {
+                <div class="alert alert-warning py-2 small mb-0" role="alert">
+                  <i class="bi bi-lock-fill me-1"></i>{{ mensajeBloqueoRecuperar() }}
                 </div>
               } @else if (correoRecordado()) {
                 <div class="text-success small mb-1">
@@ -235,7 +239,7 @@
 
           <button type="button" class="btn btn-secondary w-100 py-2 fw-medium"
             (click)="enviarCodigo()"
-            [disabled]="enviandoCodigo() || !identificadorRecuperar.trim()">
+            [disabled]="enviandoCodigo() || !identificadorRecuperar.trim() || cuentaBloqueadaRecuperar()">
             @if (enviandoCodigo()) {
               <span class="spinner-border spinner-border-sm me-2"></span>Enviando código...
             } @else {
