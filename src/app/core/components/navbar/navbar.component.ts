@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, effect, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { filter } from 'rxjs';
@@ -28,7 +28,7 @@ export class NavbarComponent implements OnInit {
   //CONFIGURACION DE ROLES PARA QUE PUEDAN VER O MODIFCIAR
   readonly ROLES_CLIENTES = ['ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'VENDEDOR', 'ROLE_VENDEDOR', 'GERENTE', 'ROLE_GERENTE'];
   readonly ROLES_PRODUCTOS = ['ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO', 'GERENTE', 'ROLE_GERENTE'];
-  readonly ROLES_VENTAS = ['ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'VENDEDOR', 'ROLE_VENDEDOR', 'GERENTE', 'ROLE_GERENTE'];
+  readonly ROLES_VENTAS = ['ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'VENDEDOR', 'ROLE_VENDEDOR', 'GERENTE', 'ROLE_GERENTE'];
   readonly ROLES_COBROS = ['ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO'];
   readonly ROLES_COMPRAS = ['ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA','ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO', 'GERENTE', 'ROLE_GERENTE'];
   readonly ROLES_PROVEEDORES = ['ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO', 'GERENTE', 'ROLE_GERENTE'];
@@ -37,6 +37,13 @@ export class NavbarComponent implements OnInit {
   readonly ROLES_REPORTES = ['ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA','ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'GERENTE', 'ROLE_GERENTE'];
   readonly ROLES_USUARIOS = ['ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA'];
   
+  constructor() {
+    effect(() => {
+      this.authService.rolesActuales();
+      this.cargarModulos();
+    });
+  }
+
   ngOnInit(): void {
     // Bitácora: anota cada módulo al que entra el usuario
     this.registrarIngreso(this.router.url);
@@ -44,6 +51,10 @@ export class NavbarComponent implements OnInit {
       .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
       .subscribe(e => this.registrarIngreso(e.urlAfterRedirects));
 
+  }
+
+  private cargarModulos(): void {
+    if (!this.authService.usuarioActual()) return;
     this.rolService.listar().subscribe(lista => {
       const codigos = this.authService.rolesActuales()
         .map(r => r.replace('ROLE_', ''));

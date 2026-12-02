@@ -1,6 +1,7 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { AuthService } from '../../../core/services/auth.service';
 import { RolService } from '../../usuarios/servicios/rol.service';
 import { BuscadorComponent } from '../../../shared/components/buscador/buscador.component';
 
@@ -14,6 +15,7 @@ import { BuscadorComponent } from '../../../shared/components/buscador/buscador.
 
 export class RolListaComponent implements OnInit {
   private rolService = inject(RolService);
+  private auth = inject(AuthService);
   
   roles = signal<any[]>([]);
   rolesOriginales: any[] = []; // <--- Copia de respaldo para el funcionamiento del buscador
@@ -32,6 +34,7 @@ export class RolListaComponent implements OnInit {
     { codigo: 'COMPRAS', nombre: 'Compras' },
     { codigo: 'INVENTARIO', nombre: 'Inventario' },
     { codigo: 'KARDEX', nombre: 'Kardex' },
+    { codigo: 'REPORTES', nombre: 'Reportes' },
     { codigo: 'USUARIOS', nombre: 'Usuarios' },
     { codigo: 'ROLES', nombre: 'Roles' },
     { codigo: 'BITACORA', nombre: 'Bitácora' }
@@ -43,9 +46,11 @@ export class RolListaComponent implements OnInit {
 
   marcarTodos(marcar: boolean): void {
     this.modulos = Object.fromEntries(this.MODULOS.map(m => [m.codigo, marcar]));
+    this.edicion = Object.fromEntries(this.MODULOS.map(m => [m.codigo, marcar]));
   }
   
   modulos: Record<string, boolean> = this.modulosVacios();
+  edicion: Record<string, boolean> = this.modulosVacios();
   mensaje = signal('');
   mostrarForm = signal(false);
   editando = signal<any>(null);
@@ -66,8 +71,12 @@ export class RolListaComponent implements OnInit {
     this.codigo = r.codigo;
     this.nombre = r.nombre;
     this.descripcion = r.descripcion;
+    const edita = r.edicion || r.modulos || [];
     this.modulos = Object.fromEntries(
       this.MODULOS.map(m => [m.codigo, (r.modulos || []).includes(m.codigo)])
+    );
+    this.edicion = Object.fromEntries(
+      this.MODULOS.map(m => [m.codigo, edita.includes(m.codigo)])
     );
     this.mostrarForm.set(true);
   }
@@ -79,7 +88,8 @@ export class RolListaComponent implements OnInit {
 
   guardar(): void {
     const elegidos = Object.entries(this.modulos)
-      .filter(([, v]) => v).map(([k]) => k);
+      .filter(([, v]) => v)
+      .map(([k]) => ({ codigo: k, editar: !!this.edicion[k] }));
 
     if (!this.codigo || !this.nombre) {
       this.mensaje.set('Ingrese código y nombre.');
@@ -104,6 +114,7 @@ export class RolListaComponent implements OnInit {
         this.limpiar();
         this.mostrarForm.set(false);
         this.cargar();
+        this.auth.renovarPermisos().subscribe({ error: () => { /* la lista ya quedó guardada */ } });
       },
       error: (err) => {
         const texto = typeof err.error === 'string'
@@ -130,6 +141,17 @@ export class RolListaComponent implements OnInit {
     this.nombre = '';
     this.descripcion = '';
     this.modulos = this.modulosVacios();
+    this.edicion = this.modulosVacios();
+  }
+
+  alMarcarVer(codigo: string, marcado: boolean): void {
+    this.modulos[codigo] = marcado;
+    if (!marcado) this.edicion[codigo] = false;
+  }
+
+  alMarcarEditar(codigo: string, marcado: boolean): void {
+    this.edicion[codigo] = marcado;
+    if (marcado) this.modulos[codigo] = true;
   }
 
   private modulosVacios(): Record<string, boolean> {

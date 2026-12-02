@@ -36,7 +36,7 @@ export class InventarioListaComponent implements OnInit {
   private readonly notificacion = inject(NotificationService);
 
   readonly puedeAjustar = this.authService.tieneRol([
-    'ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO'
+    'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO'
   ]);
 
   productos = signal<Producto[]>([]);

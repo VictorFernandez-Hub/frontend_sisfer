@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { extraerMensajeError } from '../../../shared/utils/http-error.util';
+import { AuthService } from '../../../core/services/auth.service';
 import { CobroService, ConfigCobro, CuentaBanco, MetodoCobro } from '../servicios/cobro.service';
 
 @Component({
@@ -14,6 +15,8 @@ import { CobroService, ConfigCobro, CuentaBanco, MetodoCobro } from '../servicio
 })
 export class CobrosComponent implements OnInit {
   private readonly cobroService = inject(CobroService);
+  private readonly auth = inject(AuthService);
+  readonly puedeEditar = this.auth.tieneRol(['ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'MOD_COBROS_EDIT']);
 
   celular = '';
   metodos = signal<MetodoCobro[]>([]);

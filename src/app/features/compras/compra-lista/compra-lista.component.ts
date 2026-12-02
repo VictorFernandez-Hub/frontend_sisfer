@@ -43,11 +43,11 @@ export class CompraListaComponent implements OnInit {
 
   // El gerente solo consulta: no registra, confirma ni anula (igual que SecurityConfig del backend)
   readonly puedeGestionar = this.authService.tieneRol([
-    'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO', 'MOD_COMPRAS'
+    'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO', 'MOD_COMPRAS_EDIT'
   ]);
   // El almacén registra la compra. Anular un borrador viejo queda para el administrador del negocio.
   readonly puedeAnular = this.authService.tieneRol([
-    'ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO'
+    'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO'
   ]);
 
   compras = signal<CompraResumen[]>([]);
