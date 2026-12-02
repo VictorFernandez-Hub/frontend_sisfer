@@ -135,7 +135,6 @@ export class VentaListaComponent implements OnInit, AfterViewInit, OnDestroy {
     return {
       confirmadas: confirmadas.length,
       vendido: confirmadas.reduce((suma, v) => suma + Number(v.totTotal), 0),
-      borradores: lista.filter(v => v.estado === 'BORRADOR').length,
       anuladas: lista.filter(v => v.estado === 'ANULADA').length
     };
   });

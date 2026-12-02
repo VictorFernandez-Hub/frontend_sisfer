@@ -85,9 +85,9 @@
   @if (esSoloVendedor) {
   <p class="text-secondary small mb-2">Estas son sus ventas. Use los recuadros o las fechas para ver las cobradas, las anuladas o las de otro día.</p>
   }
-  <!-- ===================== RESUMEN: Confirmadas, En borrador y Anuladas filtran la tabla ===================== -->
+  <!-- ===================== RESUMEN: Confirmadas y Anuladas filtran la tabla ===================== -->
   <div class="row g-3 mb-3">
-    <div class="col-12 col-lg-3">
+    <div class="col-12 col-lg-4">
       <div class="card tarjeta-resumen h-100 shadow-sm border-0">
         <div class="card-body py-2">
           <div class="small text-secondary text-uppercase">Total vendido</div>
@@ -95,7 +95,7 @@
         </div>
       </div>
     </div>
-    <div class="col-4 col-lg-3">
+    <div class="col-6 col-lg-4">
       <button type="button" class="card tarjeta-resumen tarjeta-filtro h-100 w-100 text-start shadow-sm border-0"
         [class.activa]="filtroEstado() === 'CONFIRMADA'" [attr.aria-pressed]="filtroEstado() === 'CONFIRMADA'"
         (click)="elegirFiltro('CONFIRMADA')">
@@ -105,17 +105,7 @@
         </div>
       </button>
     </div>
-    <div class="col-4 col-lg-3">
-      <button type="button" class="card tarjeta-resumen tarjeta-filtro h-100 w-100 text-start shadow-sm border-0"
-        [class.activa]="filtroEstado() === 'BORRADOR'" [attr.aria-pressed]="filtroEstado() === 'BORRADOR'"
-        (click)="elegirFiltro('BORRADOR')">
-        <div class="card-body py-2">
-          <div class="small text-secondary text-uppercase">En borrador</div>
-          <div class="fs-3 fw-bold text-warning-emphasis">{{ resumen().borradores }}</div>
-        </div>
-      </button>
-    </div>
-    <div class="col-4 col-lg-3">
+    <div class="col-6 col-lg-4">
       <button type="button" class="card tarjeta-resumen tarjeta-filtro h-100 w-100 text-start shadow-sm border-0"
         [class.activa]="filtroEstado() === 'ANULADA'" [attr.aria-pressed]="filtroEstado() === 'ANULADA'"
         (click)="elegirFiltro('ANULADA')">
