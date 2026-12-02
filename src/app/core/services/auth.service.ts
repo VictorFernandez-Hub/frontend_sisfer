@@ -39,22 +39,12 @@ export class AuthService {
   login(credentials: { cuenta: string; clave: string }): Observable<any> {
     return this.http.post<any>(`${this.apiUrl}/login`, credentials, { withCredentials: true }).pipe(
       tap((res) => {
-        this._mensajeSesionExpirada.set('');
-
-        if (res?.cuenta) {
-          localStorage.setItem('usuario', res.cuenta);
-          this.usuarioActual.set(res.cuenta);
+        // El código de correo todavía no abre la sesión. Guardar aquí borraría
+        // los roles del otro administrador que ya está en este navegador.
+        if (res?.requiere2fa) {
+          return;
         }
-
-        if (res?.roles) {
-          const rolesArray = Array.isArray(res.roles) ? res.roles : [res.roles];
-          localStorage.setItem('roles', JSON.stringify(rolesArray));
-          this.rolesActuales.set(rolesArray);
-        }
-
-        if (res?.token) {
-          localStorage.setItem('token', res.token);
-        }
+        this.guardarSesionLocal(res);
       })
     );
   }
@@ -65,25 +55,32 @@ export class AuthService {
       { codigo, confiarDispositivo },
       { withCredentials: true }
     ).pipe(
-      tap((res) => {
-        this._mensajeSesionExpirada.set('');
-
-        if (res?.cuenta) {
-          localStorage.setItem('usuario', res.cuenta);
-          this.usuarioActual.set(res.cuenta);
-        }
-
-        if (res?.roles) {
-          const rolesArray = Array.isArray(res.roles) ? res.roles : [res.roles];
-          localStorage.setItem('roles', JSON.stringify(rolesArray));
-          this.rolesActuales.set(rolesArray);
-        }
-
-        if (res?.token) {
-          localStorage.setItem('token', res.token);
-        }
-      })
+      tap((res) => this.guardarSesionLocal(res))
     );
+  }
+
+  renovarPermisos(): Observable<any> {
+    return this.http.get<any>(`${this.apiUrl}/renovar-permisos`, { withCredentials: true }).pipe(
+      tap((res) => this.guardarSesionLocal(res))
+    );
+  }
+
+  private guardarSesionLocal(res: any): void {
+    this._mensajeSesionExpirada.set('');
+
+    if (res?.cuenta) {
+      localStorage.setItem('usuario', res.cuenta);
+      this.usuarioActual.set(res.cuenta);
+    }
+
+    if (Array.isArray(res?.roles) && res.roles.length > 0) {
+      localStorage.setItem('roles', JSON.stringify(res.roles));
+      this.rolesActuales.set(res.roles);
+    }
+
+    if (res?.token) {
+      localStorage.setItem('token', res.token);
+    }
   }
 
   reenviar2fa(): Observable<any> {
@@ -137,8 +134,16 @@ export class AuthService {
   tieneRol(rolesPermitidos: string[]): boolean {
     const misRoles = this.rolesActuales();
     if (!misRoles || misRoles.length === 0) return false;
-    if (misRoles.includes('ADMIN_SISTEMA') || misRoles.includes('ROLE_ADMIN_SISTEMA')) return true;
     return rolesPermitidos.some(rolPermitido => misRoles.includes(rolPermitido));
+  }
+
+  /** El gerente y el administrador del sistema miran la tienda. No registran ni corrigen. */
+  esSoloLecturaTienda(): boolean {
+    const mira = this.tieneRol(['ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'GERENTE', 'ROLE_GERENTE']);
+    const opera = this.tieneRol([
+      'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO', 'VENDEDOR', 'ROLE_VENDEDOR'
+    ]);
+    return mira && !opera;
   }
 
   logout(): Observable<any> {

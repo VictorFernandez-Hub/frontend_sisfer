@@ -28,10 +28,9 @@ export class ClienteListaComponent implements OnInit {
 
   puedeModificar(): boolean {
     return this.auth.tieneRol([
-      'ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA',
       'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO',
       'VENDEDOR', 'ROLE_VENDEDOR',
-      'MOD_CLIENTES'
+      'MOD_CLIENTES_EDIT'
     ]);
   }
 

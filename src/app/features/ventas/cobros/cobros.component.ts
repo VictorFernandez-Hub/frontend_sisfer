@@ -5,6 +5,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { extraerMensajeError } from '../../../shared/utils/http-error.util';
 import { NotificationService } from '../../../core/services/notification.service';
+import { AuthService } from '../../../core/services/auth.service';
 import { CobroService, ConfigCobro, CuentaBanco, MetodoCobro } from '../servicios/cobro.service';
 
 @Component({
@@ -18,6 +19,8 @@ export class CobrosComponent implements OnInit {
   private readonly cobroService = inject(CobroService);
   private readonly notificacion = inject(NotificationService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly auth = inject(AuthService);
+  readonly puedeEditar = this.auth.tieneRol(['ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'MOD_COBROS_EDIT']);
 
   celular = '';
   metodos = signal<MetodoCobro[]>([]);

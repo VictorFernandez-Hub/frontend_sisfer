@@ -57,16 +57,16 @@ export class ProductoListaComponent implements OnInit {
 
   readonly puedeGestionar = computed(() => {
     const vendedor = this.authService.tieneRol(['VENDEDOR', 'ROLE_VENDEDOR'])
-      && !this.authService.tieneRol(['ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO']);
+      && !this.authService.tieneRol(['ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO']);
     if (vendedor) return false;
     return this.authService.tieneRol([
-      'ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO', 'MOD_PRODUCTOS'
+      'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO', 'ALMACENERO', 'ROLE_ALMACENERO', 'MOD_PRODUCTOS_EDIT'
     ]);
   });
 
-  // Regla del negocio (igual que el backend): el precio de venta solo lo fija el administrador
+  // El precio de venta solo lo fija el administrador del negocio
   readonly puedeCambiarPrecio = computed(() => this.authService.tieneRol([
-    'ADMIN_SISTEMA', 'ROLE_ADMIN_SISTEMA', 'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO'
+    'ADMIN_NEGOCIO', 'ROLE_ADMIN_NEGOCIO'
   ]));
 
   // Productos activos que Ventas no puede vender porque no tienen precio

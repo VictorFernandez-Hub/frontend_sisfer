@@ -102,7 +102,7 @@
         </li>
         }
 
-        @if (tieneRol(ROLES_REPORTES)) {
+        @if (tieneRol(ROLES_REPORTES) || tieneModulo('REPORTES')) {
         <li class="nav-item">
           <a class="nav-link px-2 py-1" style="font-size: 0.83rem;" routerLink="/reportes"
             routerLinkActive="active">REPORTES</a>

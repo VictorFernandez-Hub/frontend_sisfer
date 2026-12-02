@@ -8,7 +8,9 @@
     <div class="d-flex flex-wrap gap-2 align-items-center">
       <input class="form-control cobros-celular" maxlength="9" inputmode="numeric" placeholder="9 números"
         [(ngModel)]="celular">
+      @if (puedeEditar) {
       <button type="button" class="btn cobros-btn" (click)="guardarCelular()">Guardar celular</button>
+      }
     </div>
   </section>
 
@@ -24,7 +26,9 @@
             <input class="form-control mb-2" [(ngModel)]="cuenta.numeroCuenta">
             <label class="form-label small mb-1">CCI (interbancario)</label>
             <input class="form-control mb-2" [(ngModel)]="cuenta.cci">
+            @if (puedeEditar) {
             <button type="button" class="btn cobros-btn" (click)="guardarCuenta(cuenta)">Guardar</button>
+            }
           </div>
         </article>
       </div>
@@ -41,10 +45,12 @@
         @if (metodo.codigo === 'EFECTIVO') {
         <span class="badge text-bg-success">Siempre activo</span>
         } @else {
+        @if (puedeEditar) {
         <button type="button" class="btn btn-sm" [class.btn-outline-danger]="metodo.estado === 'ACTIVO'"
           [class.btn-outline-success]="metodo.estado === 'INACTIVO'" (click)="cambiarMetodo(metodo)">
           {{ metodo.estado === 'ACTIVO' ? 'Ocultar' : 'Mostrar' }}
         </button>
+        }
         }
       </li>
       }
